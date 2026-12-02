@@ -1,0 +1,38 @@
+# ---------------------------------------------------------------------------
+# Secrets. Report Maker has no server, API keys or passwords, so it needs no
+# .env file. These rules only make sure one can never be committed by mistake.
+# ---------------------------------------------------------------------------
+.env
+.env.*
+*.pem
+*.key
+*.p12
+*.pfx
+
+# ---------------------------------------------------------------------------
+# Client data. Exported reports and .json backups contain findings, targets
+# and screenshots: keep them out of the repository.
+# ---------------------------------------------------------------------------
+*.docx
+!sample-template.docx
+*.json
+*.pdf
+reports/
+exports/
+
+# ---------------------------------------------------------------------------
+# Private Word templates (course or company formats). See README:
+# "Private templates".
+# ---------------------------------------------------------------------------
+word-templates.local.js
+
+# ---------------------------------------------------------------------------
+# OS and editor files
+# ---------------------------------------------------------------------------
+.DS_Store
+Thumbs.db
+desktop.ini
+.vscode/
+.idea/
+*.swp
+~$*

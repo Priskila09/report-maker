@@ -1,0 +1,1597 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Report Maker</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;700&family=IBM+Plex+Sans:wght@400;500;600&display=swap" rel="stylesheet">
+<script src="https://cdn.jsdelivr.net/npm/docx@8.5.0/build/index.umd.js" integrity="sha384-4xaIisuLEy2lo2HkB2C4rEf7v8jbTb2kuogX6TkuEt9feTWKBSFSOzsqNNbV+sKh" crossorigin="anonymous"></script>
+<script type="importmap">{"integrity": {"https://cdn.jsdelivr.net/npm/docx-templates@4.15.0/lib/browser.js": "sha384-TcofdjxqpQLs/O4GgeT6bi9pg08SBRpveSnxxxMO7//oXDJexfsp4S9xRFx3mzZb"}}</script>
+<script type="module">
+  import {createReport} from 'https://cdn.jsdelivr.net/npm/docx-templates@4.15.0/lib/browser.js';
+  window.createReport = createReport;
+  window.dispatchEvent(new Event('docx-templates-ready'));
+</script>
+<script src="cvss40.js"></script>
+<script src="templates.js"></script>
+<script src="word-templates.js"></script>
+<!-- optional, git-ignored: your private Word templates (see README). A missing file is fine. -->
+<script src="word-templates.local.js"></script>
+<style>
+:root{
+  --bg:#f4f1ea; --panel:#fffdf8; --field:#ffffff; --hover:#f1ede3; --line:#ddd6c8; --line-hi:#c4bba8;
+  --text:#1c1d1f; --muted:#5d6066; --dim:#6b6e73;
+  --green:#1d7a4c; --green-hi:#155c39; --green-soft:rgba(29,122,76,.09); --cyan:#0e6a80;
+  --crit:#b42318; --high:#b54708; --med:#8a6100; --low:#0e6a80; --none:#5d6066;
+  --mono:'IBM Plex Mono',ui-monospace,Consolas,monospace;
+  --sans:'IBM Plex Sans',system-ui,'Segoe UI',sans-serif;
+}
+*{box-sizing:border-box}
+html,body{margin:0}
+body{
+  background:var(--bg);color:var(--text);font:15px/1.6 var(--sans);min-height:100vh;
+  background-image:radial-gradient(circle at 1px 1px,#e2dccf 1px,transparent 0);background-size:24px 24px;
+}
+::selection{background:var(--green);color:#fff}
+:focus-visible{outline:2px solid var(--green);outline-offset:2px}
+
+/* top bar */
+header{
+  position:sticky;top:0;z-index:5;display:flex;flex-wrap:wrap;gap:12px;align-items:center;justify-content:space-between;
+  padding:12px 24px;background:rgba(244,241,234,.92);backdrop-filter:blur(6px);border-bottom:1px solid var(--line);
+}
+.brand{font:700 15px var(--mono);letter-spacing:.02em;display:flex;align-items:center;gap:10px}
+.brand .prompt{color:var(--green)}
+.brand .cursor{display:inline-block;width:8px;height:16px;background:var(--green);animation:blink 1.1s steps(1) infinite}
+@keyframes blink{50%{opacity:0}}
+@media (prefers-reduced-motion:reduce){.brand .cursor{animation:none}}
+/* autosave indicator only takes the space that is left, so it never pushes the buttons to a second row */
+#saved{font:12px var(--mono);color:var(--dim);flex:1 1 0;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;text-align:right}
+
+.btn.icon{display:inline-flex;align-items:center;justify-content:center;min-width:40px;padding:0 10px;flex:0 0 auto}
+.btn.danger-fill{background:var(--crit);border-color:var(--crit);color:#fff;font-weight:700}
+.btn.danger-fill:hover{background:#8f1c13;border-color:#8f1c13;color:#fff}
+
+/* confirm dialog (native <dialog>: modal, focus stays inside, Esc cancels) */
+#ask{border:1px solid var(--line-hi);border-radius:10px;padding:24px;width:min(460px,calc(100vw - 32px));
+  background:var(--panel);color:var(--text);box-shadow:0 20px 50px rgba(28,29,31,.25)}
+#ask::backdrop{background:rgba(28,29,31,.45)}
+#ask[open]{animation:ask-in .16s ease-out}
+@keyframes ask-in{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}
+@media (prefers-reduced-motion:reduce){#ask[open]{animation:none}}
+#ask h2{margin:0 0 10px;font:600 18px/1.3 var(--sans)}
+#ask p{margin:0 0 22px;font:15px/1.6 var(--sans);color:var(--muted)}
+#ask p strong{color:var(--text);font-weight:600;overflow-wrap:anywhere}
+#ask #askInput{margin:-6px 0 20px}
+.ask-btns{display:flex;justify-content:flex-end;gap:8px}
+/* OWASP categories: removable chips + an "add" dropdown */
+.owasp-field{display:grid;gap:6px;flex:1 1 auto;min-width:0}
+.owasp-field .lbl{font:500 12px var(--mono);color:var(--muted);letter-spacing:.03em}
+.owasp-line{display:flex;flex-wrap:wrap;gap:8px;align-items:stretch}
+.tags{flex:1 1 320px;min-width:0;display:flex;flex-wrap:wrap;gap:6px;align-items:center;min-height:46px;padding:6px 8px;
+  border:1px solid var(--line);border-radius:6px;background:var(--field)}
+.tags .empty{font-size:14px;color:var(--dim);padding:0 4px}
+.tag{display:inline-flex;align-items:center;gap:2px;padding:3px 3px 3px 10px;border:1px solid var(--green);border-radius:4px;
+  background:var(--green-soft);color:var(--green);font:500 13px var(--mono);max-width:100%}
+.tag span{overflow-wrap:anywhere}
+.tag button{border:0;background:none;color:inherit;cursor:pointer;font:600 16px/1 var(--sans);padding:3px 7px;border-radius:3px;min-height:28px}
+.tag button:hover{background:rgba(29,122,76,.16)}
+#owaspAdd{flex:0 1 260px;min-width:200px;width:auto;align-self:flex-start;height:46px}
+
+/* toast: short pop-up for actions and errors, hides itself after a few seconds */
+#status{
+  position:fixed;right:24px;bottom:24px;z-index:20;max-width:min(440px,calc(100vw - 32px));
+  padding:12px 16px;border-radius:8px;border-left:4px solid var(--green);
+  background:#1c1d1f;color:#f4f1ea;font:13px/1.5 var(--mono);box-shadow:0 8px 24px rgba(28,29,31,.22);
+  opacity:0;transform:translateY(10px);pointer-events:none;cursor:pointer;transition:opacity .2s ease-out,transform .2s ease-out;
+}
+#status.show{opacity:1;transform:none;pointer-events:auto}
+#status.err{border-left-color:#ff8f8f;background:#7a1c1c;color:#fff}
+@media (prefers-reduced-motion:reduce){#status{transition:none}}
+@media (max-width:560px){#status{right:16px;left:16px;bottom:16px;max-width:none}}
+.actions{display:flex;flex-wrap:wrap;gap:8px}
+
+.btn{
+  font:500 13px var(--mono);color:var(--text);background:transparent;border:1px solid var(--line-hi);
+  padding:9px 14px;min-height:40px;border-radius:6px;cursor:pointer;transition:border-color .15s,color .15s,background .15s;
+}
+.btn:hover{border-color:var(--cyan);color:var(--cyan)}
+.btn.primary{background:var(--green);border-color:var(--green);color:#fff;font-weight:700}
+.btn.primary:hover{background:var(--green-hi);border-color:var(--green-hi);color:#fff}
+.btn.danger:hover{border-color:var(--crit);color:var(--crit)}
+.btn.small{min-height:32px;padding:5px 10px;font-size:12px}
+
+/* layout */
+.wrap{max-width:1280px;margin:0 auto;padding:24px;display:grid;grid-template-columns:minmax(0,1fr);gap:24px}
+.main>*,.grid>*,.meta>*{min-width:0}
+.panel{background:var(--panel);border:1px solid var(--line);border-radius:10px}
+.panel-h{
+  font:600 12px var(--mono);text-transform:uppercase;letter-spacing:.08em;color:var(--muted);
+  padding:12px 16px;border-bottom:1px solid var(--line);display:flex;justify-content:space-between;align-items:center;gap:8px
+}
+.panel-h::before{content:'// ';color:var(--green)}
+.panel-h span{flex:1}
+.body{padding:16px}
+
+.meta{display:grid;grid-template-columns:2fr 1.2fr 1.2fr .8fr 1fr 1.1fr;gap:16px}
+input[readonly]{background:var(--hover);color:var(--muted);cursor:default}
+.main{display:grid;grid-template-columns:300px 1fr;gap:24px;align-items:start}
+aside{position:sticky;top:84px;display:grid;gap:16px}
+
+/* fields */
+label{display:flex;flex-wrap:wrap;align-items:baseline;align-content:start;gap:6px;font:500 12px var(--mono);color:var(--muted);letter-spacing:.03em}
+label>input,label>textarea,label>select{flex:1 0 100%}
+label .hint{color:var(--dim);font-weight:400}
+input,textarea,select{
+  width:100%;font:16px/1.55 var(--sans);color:var(--text);background:var(--field);
+  border:1px solid var(--line);border-radius:6px;padding:10px 12px;transition:border-color .15s;
+}
+input::placeholder,textarea::placeholder{color:var(--dim)}
+input:hover,textarea:hover,select:hover{border-color:var(--line-hi)}
+input:focus,textarea:focus,select:focus{outline:none;border-color:var(--green);box-shadow:0 0 0 3px var(--green-soft)}
+input[aria-invalid=true]{border-color:var(--crit)}
+textarea{min-height:110px;resize:vertical}
+textarea.mono,input.mono{font:14px/1.55 var(--mono)}
+input[type=date],select{color-scheme:light}
+select{font-size:14px;cursor:pointer}
+code{font:12px var(--mono);color:var(--cyan)}
+
+/* cvss calculator */
+.metrics{display:grid;grid-template-columns:1fr 1fr;gap:16px 24px}
+.metrics fieldset{border:0;margin:0;padding:0;min-width:0}
+.metrics legend{font:500 12px var(--mono);color:var(--muted);padding:0;margin-bottom:6px}
+.chips{display:flex;flex-wrap:wrap;gap:6px}
+.chips label{
+  position:relative;display:inline-flex;align-items:center;align-content:center;min-height:40px;padding:0 12px;
+  border:1px solid var(--line-hi);border-radius:6px;background:var(--field);
+  font:500 13px var(--mono);color:var(--muted);cursor:pointer;transition:border-color .15s,color .15s,background .15s;
+}
+.chips label:hover{color:var(--text);border-color:var(--cyan)}
+.chips input{position:absolute;opacity:0;width:1px;height:1px;pointer-events:none}
+.chips label:has(input:checked){border-color:var(--green);color:var(--green);background:var(--green-soft);font-weight:700}
+.chips label:has(input:focus-visible){outline:2px solid var(--green);outline-offset:2px}
+@media (max-width:560px){.metrics .spacer{display:none}}
+
+/* finding list */
+#list{list-style:none;margin:0;padding:6px}
+#list li button{
+  width:100%;display:grid;grid-template-columns:4px minmax(0,1fr) auto;gap:10px;align-items:center;text-align:left;
+  background:transparent;border:1px solid transparent;border-radius:6px;padding:8px 10px 8px 6px;color:var(--text);cursor:pointer;font:inherit
+}
+#list li button:hover{background:var(--hover)}
+#list li button[aria-current=true]{background:var(--hover);border-color:var(--line-hi)}
+#list .bar{align-self:stretch;border-radius:2px}
+.bar{background:var(--none)}
+#list .id{display:block;font:500 11px var(--mono);color:var(--muted)}
+/* long names wrap to two lines, then end in "…"; the full name is in the tooltip */
+#list .nm{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;line-clamp:2;overflow:hidden;font-size:14px;line-height:1.35;overflow-wrap:anywhere}
+#list li button > span:nth-child(2){min-width:0}
+aside{min-width:0}
+#list .sc{font:600 12px var(--mono);color:var(--muted)}
+.add{padding:6px 12px 12px}
+.add .btn{width:100%}
+
+.tpl{display:grid;gap:10px}
+.row{display:flex;flex-wrap:wrap;gap:8px}
+.tpl .row .btn{flex:1}
+.note{margin:0;font-size:12px;line-height:1.5;color:var(--dim)}
+details.note summary{cursor:pointer;font:500 12px var(--mono);color:var(--muted)}
+details.note p{margin:6px 0 0}
+kbd{font:11px var(--mono);border:1px solid var(--line-hi);border-radius:4px;padding:0 4px;background:var(--field);color:var(--text)}
+.proj{flex:1 1 180px;min-width:150px;max-width:420px;flex-wrap:nowrap;align-items:center}
+.proj>select{flex:1 1 auto;min-width:0;padding:6px 10px}
+.scope{border-top:1px solid var(--line);padding:12px 16px}
+.scope summary{cursor:pointer;font:600 12px var(--mono);color:var(--muted);text-transform:uppercase;letter-spacing:.08em}
+.scope-grid{display:grid;grid-template-columns:2fr 1fr 1fr;gap:16px;margin-top:14px}
+.scope-grid .tall{grid-row:span 2}
+.scope-grid .tall textarea{min-height:120px;flex:1 0 100%}
+.search{padding:10px 12px 0}
+.search input{font-size:14px;padding:8px 10px}
+.sevbox{display:flex;flex-wrap:wrap;gap:16px;align-items:end}
+.sevbox label{flex:1 1 160px}
+.incl{border:0;margin:0;padding:0;display:grid;gap:8px}
+.incl:disabled{opacity:.55}
+.incl legend{font:500 12px var(--mono);color:var(--muted);padding:0;margin-bottom:6px}
+.incl label{flex-wrap:nowrap;align-items:center;gap:8px;font:14px var(--sans);color:var(--text);cursor:pointer}
+input[type=checkbox]{flex:0 0 auto;width:18px;height:18px;padding:0;margin:0;accent-color:var(--green)}
+.btn:disabled{opacity:.45;cursor:not-allowed}
+.btn:disabled:hover{border-color:var(--line-hi);color:var(--text)}
+
+/* editor */
+.grid{display:grid;grid-template-columns:repeat(4,1fr);gap:18px}
+.span2{grid-column:span 2}.span3{grid-column:span 3}.span4{grid-column:1/-1}
+.sev{
+  display:inline-flex;align-items:center;gap:8px;font:700 12px var(--mono);text-transform:uppercase;letter-spacing:.08em;
+  padding:6px 10px;border-radius:4px;border:1px solid currentColor;align-self:end;justify-self:start;min-height:44px
+}
+.sev::before{content:'';width:8px;height:8px;border-radius:50%;background:currentColor}
+.c-Critical{color:var(--crit)}.c-High{color:var(--high)}.c-Medium{color:var(--med)}.c-Low{color:var(--low)}.c-None,.c-{color:var(--none)}
+.bg-Critical{background:var(--crit)}.bg-High{background:var(--high)}.bg-Medium{background:var(--med)}.bg-Low{background:var(--low)}
+
+.section-t{grid-column:1/-1;font:600 12px var(--mono);color:var(--dim);text-transform:uppercase;letter-spacing:.1em;
+  display:flex;align-items:center;gap:10px;margin-top:6px}
+.section-t::after{content:'';flex:1;height:1px;background:var(--line)}
+.section-t .hint{text-transform:none;letter-spacing:0;font-weight:400}
+.fold{font:600 12px var(--mono);text-transform:uppercase;letter-spacing:.1em;color:var(--muted);background:var(--field);
+  border:1px solid var(--line-hi);border-radius:4px;padding:4px 10px;min-height:30px;cursor:pointer;transition:color .15s,border-color .15s}
+.fold:hover{color:var(--green);border-color:var(--green)}
+.fold[aria-expanded=false]{color:var(--green);border-color:var(--green);background:var(--green-soft)}
+
+.drop{border:1px dashed var(--line-hi);border-radius:6px;padding:12px;display:grid;gap:12px}
+.drop p{margin:0;font:12px var(--mono);color:var(--dim)}
+#shots{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:10px}
+#shots figure{margin:0;position:relative;border:1px solid var(--line);border-radius:6px;overflow:hidden;background:var(--hover);display:flex;flex-direction:column}
+#shots img{display:block;width:100%;height:120px;object-fit:cover;object-position:top}
+#shots .x{position:absolute;top:6px;right:6px;background:rgba(255,253,248,.92)}
+#shots figcaption{display:flex;gap:6px;align-items:center;padding:6px;background:var(--panel);border-top:1px solid var(--line)}
+#shots figcaption select{flex:1 1 auto;min-width:0;font-size:12px;padding:5px 6px}
+#shots figcaption .btn{flex:0 0 auto;min-width:32px;padding:4px 8px}
+
+.editor-foot{display:flex;flex-wrap:wrap;gap:8px;justify-content:space-between;padding:12px 16px;border-top:1px solid var(--line)}
+.hidden{display:none}
+
+@media (max-width:900px){
+  .main{grid-template-columns:minmax(0,1fr)}
+  aside{position:static}
+  .meta{grid-template-columns:1fr 1fr}
+}
+@media (max-width:560px){
+  header,.wrap{padding-left:16px;padding-right:16px}
+  .meta,.grid,.metrics,.scope-grid{grid-template-columns:1fr}
+  .scope-grid .tall{grid-row:auto}
+  .span2,.span3,.span4{grid-column:auto}
+}
+</style>
+</head>
+<body>
+<header>
+  <div class="brand"><span class="prompt">root@pentest:~$</span> report-maker <span class="cursor" aria-hidden="true"></span></div>
+  <label class="proj"><span>report</span><select id="project" aria-label="Switch report"></select></label>
+  <button type="button" class="btn icon danger" id="delReportTop" title="Delete this report" aria-label="Delete this report">
+    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h18M8 6V4h8v2M6 6l1 14h10l1-14M10 11v6M14 11v6"/></svg>
+  </button>
+  <span id="saved" title="Changes are saved automatically in this browser"></span>
+  <div class="actions">
+    <button class="btn" id="importBtn" title="Open a .json backup as a new report">Open .json</button>
+    <button class="btn" id="exportJson" title="Back up this report as .json (Ctrl+S)">Save .json</button>
+    <button class="btn" id="newReport" title="Start another report; the current one stays saved">+ New report</button>
+    <button class="btn primary" id="exportDocx" title="Ctrl+E">Export .docx ↓</button>
+    <input type="file" id="importFile" accept=".json,application/json" class="hidden">
+  </div>
+</header>
+
+<div id="status" role="status" aria-live="polite" title="Click to dismiss"></div>
+
+<dialog id="ask" aria-labelledby="askTitle" aria-describedby="askMsg">
+  <form method="dialog">
+    <h2 id="askTitle"></h2>
+    <p id="askMsg"></p>
+    <input id="askInput" hidden autocomplete="off" spellcheck="false" aria-labelledby="askTitle">
+    <div class="ask-btns">
+      <button class="btn" value="cancel" autofocus>Cancel</button>
+      <button class="btn danger-fill" value="ok" id="askOk">Delete</button>
+    </div>
+  </form>
+</dialog>
+
+<div class="wrap">
+  <section class="panel" aria-label="Report details">
+    <div class="panel-h"><span>report</span><button type="button" class="btn small danger" id="delReport">Delete report</button></div>
+    <div class="body meta">
+      <label>Report title<input data-r="title"></label>
+      <label>Client / target org<input data-r="client"></label>
+      <label>Tester<input data-r="tester"></label>
+      <label>Bug ID prefix<input data-r="idPrefix" class="mono" placeholder="PT" spellcheck="false" title="Bug IDs become PREFIX-01, PREFIX-02… in severity order. Leave empty to type IDs yourself."></label>
+      <label>Date<input type="date" data-r="date"></label>
+      <label>Report language<select data-r="lang"><option value="en">English</option><option value="id">Bahasa Indonesia</option></select></label>
+    </div>
+    <details class="scope">
+      <summary>Scope &amp; methodology</summary>
+      <div class="scope-grid">
+        <label class="tall">In-scope targets <span class="hint">one per line</span><textarea data-r="scope" class="mono" placeholder="https://app.example.com&#10;10.10.10.0/24"></textarea></label>
+        <label>Testing start<input type="date" data-r="testStart"></label>
+        <label>Testing end<input type="date" data-r="testEnd"></label>
+        <label>Methodology<input data-r="methodology" list="methodList" placeholder="OWASP WSTG v4.2"></label>
+        <label>Tools used<input data-r="tools" placeholder="Burp Suite, Nmap, sqlmap"></label>
+      </div>
+      <datalist id="methodList"><option>OWASP WSTG v4.2</option><option>OWASP MASTG</option><option>PTES</option><option>OSSTMM 3</option><option>NIST SP 800-115</option></datalist>
+    </details>
+  </section>
+
+  <div class="main">
+    <aside>
+      <nav class="panel" aria-label="Findings">
+        <div class="panel-h"><span>findings</span><span id="count" style="flex:0"></span></div>
+        <div class="search"><input type="search" id="search" placeholder="Search findings   ( / )" aria-label="Search findings"></div>
+        <ul id="list"></ul>
+        <div class="add row">
+          <button class="btn" id="addFinding" title="Alt+N">+ New finding</button>
+          <button class="btn" id="sortFindings" title="Reorder the list: highest CVSS first, unscored last. Exports are always sorted this way.">↓ Sort by severity</button>
+        </div>
+      </nav>
+      <section class="panel" aria-label="Templates">
+        <div class="panel-h"><span>templates</span></div>
+        <div class="body tpl">
+          <label>Vulnerability template<select id="tpl"></select></label>
+          <div class="row">
+            <button type="button" class="btn" id="insTpl" disabled>Insert</button>
+            <button type="button" class="btn danger" id="delTpl" disabled title="Only findings you saved with ★ can be deleted">Delete</button>
+          </div>
+          <p class="note">Fills the current finding if it's empty, otherwise adds a new one. <code>{{target}}</code> and <code>{{client}}</code> are filled in on export.</p>
+        </div>
+      </section>
+      <section class="panel" aria-label="Export">
+        <div class="panel-h"><span>export</span></div>
+        <div class="body tpl">
+          <label>Word report format<select id="wordTpl"></select></label>
+          <div class="row">
+            <button type="button" class="btn" id="addWordTpl" title="Upload a .docx with +++ placeholders">+ Add .docx</button>
+            <button type="button" class="btn danger" id="delWordTpl" disabled>Delete</button>
+          </div>
+          <input type="file" id="wordTplFile" accept=".docx" class="hidden">
+          <fieldset class="incl" id="incl">
+            <legend>Add to the Default layout</legend>
+            <label><input type="checkbox" data-inc="summary"> Executive summary + chart</label>
+            <label><input type="checkbox" data-inc="scope"> Scope &amp; methodology</label>
+            <label><input type="checkbox" data-inc="status"> Finding status (retest)</label>
+            <p class="note" id="inclNote"></p>
+          </fieldset>
+          <details class="note">
+            <summary>Placeholders for your own .docx</summary>
+            <p>Report: <code>+++INS title+++</code> <code>client</code> <code>target</code> <code>tester</code> <code>date</code> <code>count</code> <code>scope</code> <code>period</code> <code>methodology</code> <code>tools</code></p>
+            <p>Counts: <code>+++INS summary.critical+++</code> <code>summary.high</code> <code>summary.medium</code> <code>summary.low</code> <code>summary.info</code> <code>summary.total</code></p>
+            <p>Findings: <code>+++FOR f IN findings+++</code> … <code>+++END-FOR f+++</code>, inside use <code>$f.no</code> <code>$f.bugId</code> <code>$f.name</code> <code>$f.target</code> <code>$f.severity</code> <code>$f.score</code> <code>$f.cvssVersion</code> <code>$f.vector</code> <code>$f.owasp</code> <code>$f.status</code> <code>$f.desc</code> <code>$f.impact</code> <code>$f.poc</code> <code>$f.rec</code> <code>$f.refs</code></p>
+            <p>PoC with screenshots under their step: <code>+++FOR s IN $f.steps+++</code> <code>+++INS $s.text+++</code> <code>+++FOR img IN $s.images+++</code> <code>+++IMAGE poc($img)+++</code> <code>+++END-FOR img+++</code> <code>+++END-FOR s+++</code></p>
+            <p>All screenshots in one place: <code>+++FOR img IN $f.images+++</code> <code>+++IMAGE poc($img)+++</code> <code>+++END-FOR img+++</code>. Pictures shrink to fit the table cell they sit in; <code>poc($img, 10)</code> forces a width in cm.</p>
+            <p>See <code>sample-template.docx</code> for a full example. Templates can run code, so only add .docx files you trust.</p>
+          </details>
+          <label>Bug bounty platform<select id="platform"></select></label>
+          <button type="button" class="btn" id="copyMd">Copy finding as Markdown</button>
+          <details class="note">
+            <summary>Keyboard shortcuts</summary>
+            <p><kbd>Ctrl+S</kbd> save .json · <kbd>Ctrl+E</kbd> export .docx · <kbd>Alt+N</kbd> new finding · <kbd>Alt+C</kbd> duplicate finding · <kbd>Alt+↑</kbd> <kbd>Alt+↓</kbd> previous / next finding · <kbd>/</kbd> search</p>
+          </details>
+          <p class="note" id="usage"></p>
+        </div>
+      </section>
+    </aside>
+
+    <form class="panel" id="editor" onsubmit="return false" aria-label="Finding editor">
+      <div class="panel-h"><span id="edTitle">finding</span></div>
+      <div class="body grid">
+        <label>Bug ID<input data-f="bugId" class="mono" placeholder="VULN-001"></label>
+        <label class="span3">Vulnerability name<input data-f="name" placeholder="Reflected Cross-Site Scripting"></label>
+        <label class="span2">Affected target / parameter <span class="hint">fills {{target}}</span><textarea data-f="target" class="mono" style="min-height:70px" placeholder="https://app.example.com/search?q=  (param: q)"></textarea></label>
+        <div class="span2 sevbox">
+          <span id="sev" class="sev"></span>
+          <label>Status <span class="hint">for retests</span><select data-f="status"><option value="open">Open</option><option value="fixed">Fixed</option><option value="accepted">Accepted risk</option></select></label>
+        </div>
+
+        <div class="section-t"><button type="button" class="fold" id="cvssFold" aria-expanded="true" aria-controls="cvVer cvss" title="Show / hide the CVSS metrics">− cvss</button> <span class="hint" id="cvssHint"></span></div>
+        <div class="span4 chips" id="cvVer" role="radiogroup" aria-label="CVSS version">
+          <label><input type="radio" name="cvver" value="3.1">CVSS 3.1</label>
+          <label><input type="radio" name="cvver" value="4.0">CVSS 4.0</label>
+        </div>
+        <div class="span4 metrics" id="cvss"></div>
+        <label class="span3">CVSS vector<input data-f="cvssVector" class="mono" placeholder="CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:N/A:N" spellcheck="false"></label>
+        <label>CVSS score <span class="hint">auto</span><input data-f="cvssScore" class="mono" type="number" min="0" max="10" step="0.1" placeholder="7.5"></label>
+
+        <div class="section-t">details</div>
+        <label class="span4">Description<textarea data-f="desc"></textarea></label>
+        <label class="span4">Impact<textarea data-f="impact"></textarea></label>
+
+        <div class="section-t">proof of concept</div>
+        <label class="span4">Steps / request / response <span class="hint">Enter = next step, Shift+Enter = new line in the same step</span><textarea data-f="poc" class="mono" style="min-height:160px"></textarea></label>
+        <div class="span4 drop" id="drop">
+          <p>Screenshots: paste (Ctrl+V), drag &amp; drop, or <button type="button" class="btn small" id="pickImg">browse</button></p>
+          <input type="file" id="imgFile" accept="image/png,image/jpeg,image/gif" multiple class="hidden">
+          <div id="shots"></div>
+        </div>
+
+        <div class="section-t">fix</div>
+        <label class="span4">Recommendation / mitigation <span class="hint">start a line with "1. " for a numbered list, or just write a paragraph</span><textarea data-f="rec"></textarea></label>
+        <div class="span4 owasp-row">
+          <div class="owasp-field">
+            <span class="lbl" id="owaspLbl">OWASP Top 10 categories <span class="hint">one or more; use 2021 only when no 2025 category fits</span></span>
+            <div class="owasp-line">
+              <div class="tags" id="owaspTags" role="list" aria-labelledby="owaspLbl"></div>
+              <select id="owaspAdd" aria-label="Add an OWASP category to this finding"></select>
+            </div>
+          </div>
+        </div>
+        <label class="span4">References <span class="hint">one per line</span><textarea data-f="refs" class="mono" style="min-height:80px"></textarea></label>
+      </div>
+      <div class="editor-foot">
+        <div class="row">
+          <button type="button" class="btn" id="tidyBtn" title="Formalise wording in Description, Impact and Recommendation (offline rules, no AI)">✎ Tidy wording</button>
+          <button type="button" class="btn hidden" id="undoTidy">↶ Undo tidy</button>
+          <button type="button" class="btn" id="dupFinding" title="Copy this finding for another endpoint (Alt+C). Target, PoC and screenshots start empty.">⧉ Duplicate</button>
+          <button type="button" class="btn" id="toLib" title="Save this finding as a reusable template">★ Save as template</button>
+        </div>
+        <button type="button" class="btn danger" id="delFinding">Delete finding</button>
+      </div>
+    </form>
+  </div>
+</div>
+
+<script>
+const $ = s => document.querySelector(s);
+const KEY = 'rm.report', LIB = 'rm.library';
+const blank = () => ({bugId:'',name:'',target:'',cvssScore:'',cvssVector:'',owasp:'',status:'open',desc:'',impact:'',poc:'',rec:'',refs:'',images:[]});
+const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
+const newReport = () => ({id: uid(), title:'Penetration Test Report',client:'',tester:'',date:new Date().toISOString().slice(0,10),lang:'en',idPrefix:'PT',
+  scope:'', testStart:'', testEnd:'', methodology:'', tools:'',
+  include: {summary: true, scope: true, status: false},   // optional sections of the Default Word layout
+  wordTpl:'',platform:'hackerone',findings:[blank()]});
+// fills fields added by newer versions into reports saved by older ones
+const normalize = r => {
+  const d = newReport();
+  return {...d, ...r, id: r.id || d.id, include: {...d.include, ...(r.include || {})},
+    findings: (Array.isArray(r.findings) && r.findings.length ? r.findings : [blank()]).map(f => ({...blank(), ...f, images: normImages(f.images)}))};
+};
+// screenshots are {src, step}: step = the PoC step it goes under, 0 = end of the PoC (older versions stored bare data URLs)
+const normImages = list => (Array.isArray(list) ? list : []).map(im => typeof im === 'string' ? {src: im, step: 0} : im)
+  .filter(im => im && /^data:image\//.test(im.src)).map(im => ({src: im.src, step: +im.step || 0}));
+const load = (k, d) => { try { return JSON.parse(localStorage.getItem(k)) ?? d } catch { return d } };
+
+let report = newReport();   // replaced by the saved copy once storage is read (end of script)
+let lib = [];
+let cur = 0;
+
+// CVSS 0.0 is "None" in the spec; reports call it Informational
+const sevLabel = s => s === 'None' ? 'Informational' : s;
+const severity = s => { s = parseFloat(s); return isNaN(s) ? '' : s === 0 ? 'None' : s < 4 ? 'Low' : s < 7 ? 'Medium' : s < 9 ? 'High' : 'Critical'; };
+// toast: 3.5 s (errors 5 s), stays while hovered, click to close
+let toastTimer;
+const hideToast = () => $('#status').classList.remove('show');
+const status = (msg, err) => {
+  const el = $('#status');
+  el.textContent = msg; el.className = 'show' + (err ? ' err' : '');
+  clearTimeout(toastTimer); toastTimer = setTimeout(hideToast, err ? 5000 : 3500);
+};
+$('#status').onclick = () => { clearTimeout(toastTimer); hideToast(); };
+$('#status').onmouseenter = () => clearTimeout(toastTimer);
+$('#status').onmouseleave = () => { toastTimer = setTimeout(hideToast, 2000); };
+// in-page dialog (replaces confirm()/prompt()): parts at odd positions are shown bold.
+// Resolves true/false; with opts.input (a placeholder) it shows a text field and resolves to its trimmed text, or null.
+function ask(title, parts, okLabel = 'Delete', opts = {}) {
+  const d = $('#ask'), msg = $('#askMsg'), inp = $('#askInput'), ok = $('#askOk');
+  $('#askTitle').textContent = title; ok.textContent = okLabel;
+  ok.className = 'btn ' + (opts.tone === 'primary' ? 'primary' : 'danger-fill');
+  msg.replaceChildren(...parts.map((p, i) => { if (i % 2 === 0) return document.createTextNode(p); const b = document.createElement('strong'); b.textContent = p; return b; }));
+  inp.hidden = !opts.input; inp.value = ''; inp.placeholder = opts.input || '';
+  d.returnValue = ''; d.showModal();
+  if (opts.input) inp.focus();
+  return new Promise(res => {
+    // a late 'close' from the previous dialog can arrive after this one opened: ignore it while the dialog is still open
+    const onClose = () => {
+      if (d.open) return;
+      d.removeEventListener('close', onClose);
+      const okd = d.returnValue === 'ok';
+      res(opts.input ? (okd && inp.value.trim() ? inp.value.trim() : null) : okd);
+    };
+    d.addEventListener('close', onClose);
+  });
+}
+// Enter in the text field confirms (the form's first button is Cancel, so let it not decide)
+$('#askInput').addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); $('#ask').close('ok'); } });
+$('#ask').addEventListener('click', e => { if (e.target === e.currentTarget) e.currentTarget.close('cancel'); });   // click outside = cancel
+// quiet autosave mark in the header (a toast on every keystroke would be noise)
+const markSaved = () => { $('#saved').textContent = `✓ saved ${new Date().toLocaleTimeString([], {hour: '2-digit', minute: '2-digit'})}`; };
+// highest CVSS first, unscored (informational) last; sort is stable, so equal scores keep their entry order
+const sevKey = f => { const s = parseFloat(f.cvssScore); return isNaN(s) ? -1 : s; };
+const bySeverity = list => [...list].sort((a, b) => sevKey(b) - sevKey(a));
+// Bug IDs: with a prefix they are PREFIX-01, -02… in the same severity order as the exports; without one, the typed Bug ID is used
+function bugIds() {
+  const p = (report.idPrefix || '').trim().replace(/[-\s]+$/, ''), sorted = bySeverity(report.findings);
+  const width = Math.max(2, String(sorted.length).length);
+  return new Map(sorted.map((f, i) => [f, p ? `${p}-${String(i + 1).padStart(width, '0')}` : f.bugId || '']));
+}
+// findings as they appear in every export: severity order, placeholders filled, Bug IDs resolved
+function exportFindings() { const ids = bugIds(); return bySeverity(report.findings).map(f => ({...filled(f), bugId: ids.get(f)})); }
+
+// ---- CVSS 3.1 base score (FIRST spec section 7); 4.0 uses the official FIRST calculator in cvss40.js ----
+const LHN = {N: ['None', 0], L: ['Low', .22], H: ['High', .56]};
+const CVSS = {
+  AV: ['Attack Vector', {N: ['Network', .85], A: ['Adjacent', .62], L: ['Local', .55], P: ['Physical', .2]}],
+  AC: ['Attack Complexity', {L: ['Low', .77], H: ['High', .44]}],
+  PR: ['Privileges Required', {N: ['None', .85], L: ['Low', .62], H: ['High', .27]}],
+  UI: ['User Interaction', {N: ['None', .85], R: ['Required', .62]}],
+  S:  ['Scope', {U: ['Unchanged'], C: ['Changed']}],
+  C:  ['Confidentiality', LHN], I: ['Integrity', LHN], A: ['Availability', LHN],
+};
+const roundup = x => { const i = Math.round(x * 1e5); return i % 1e4 === 0 ? i / 1e5 : (Math.floor(i / 1e4) + 1) / 10; };
+function parseVector(v) {
+  const m = /^CVSS:3\.[01]\/(.+)$/.exec((v || '').trim());
+  if (!m) return null;
+  const o = Object.fromEntries(m[1].split('/').map(p => p.split(':')));
+  return Object.keys(CVSS).every(k => CVSS[k][1][o[k]]) ? o : null;
+}
+function cvssScore(o) {
+  const w = k => CVSS[k][1][o[k]][1], changed = o.S === 'C';
+  const pr = changed ? {N: .85, L: .68, H: .5}[o.PR] : w('PR');
+  const iss = 1 - (1 - w('C')) * (1 - w('I')) * (1 - w('A'));
+  const impact = changed ? 7.52 * (iss - .029) - 3.25 * (iss - .02) ** 15 : 6.42 * iss;
+  if (impact <= 0) return 0;
+  const expl = 8.22 * w('AV') * w('AC') * pr * w('UI');
+  return roundup(Math.min((changed ? 1.08 : 1) * (impact + expl), 10));
+}
+const toVector = o => 'CVSS:3.1/' + Object.keys(CVSS).map(k => `${k}:${o[k]}`).join('/');
+
+const NLH = {N: ['None'], L: ['Low'], H: ['High']};
+const CVSS4 = {
+  AV: ['Attack Vector', CVSS.AV[1]], AC: ['Attack Complexity', CVSS.AC[1]],
+  AT: ['Attack Requirements', {N: ['None'], P: ['Present']}], PR: ['Privileges Required', NLH],
+  UI: ['User Interaction', {N: ['None'], P: ['Passive'], A: ['Active']}],
+  VC: ['Vulnerable system · Confidentiality', NLH], VI: ['Vulnerable system · Integrity', NLH], VA: ['Vulnerable system · Availability', NLH],
+  SC: ['Subsequent system · Confidentiality', NLH], SI: ['Subsequent system · Integrity', NLH], SA: ['Subsequent system · Availability', NLH],
+};
+const is4 = v => /^CVSS:4\.0\//.test((v || '').trim());
+const CV = {
+  '3.1': {metrics: CVSS, parse: parseVector, build: o => toVector(o)},
+  '4.0': {
+    metrics: CVSS4, order: ['AV', 'AC', 'AT', 'PR', 'UI', null, 'VC', 'SC', 'VI', 'SI', 'VA', 'SA'],
+    parse: v => { if (!is4(v)) return null; try { return new Vector(v.trim()).metrics; } catch { return null; } },
+    // keeps any threat/environmental metrics already in a pasted vector
+    build: (o, old) => { const vec = CV['4.0'].parse(old) ? new Vector(old.trim()) : new Vector(); for (const k in o) vec.updateMetric(k, o[k]); return vec.raw; },
+  },
+};
+const verOf = f => f.cvssVersion || (is4(f.cvssVector) ? '4.0' : '3.1');
+function scoreOf(ver, v) {
+  const o = CV[ver].parse(v);
+  return !o ? null : ver === '3.1' ? cvssScore(o) : new CVSS40(v.trim()).score;
+}
+
+// ---- Tidy wording: offline rule-based formalising ----
+const CONTRACTIONS = {"can't": 'cannot', "won't": 'will not', "don't": 'do not', "doesn't": 'does not', "didn't": 'did not',
+  "isn't": 'is not', "aren't": 'are not', "wasn't": 'was not', "weren't": 'were not', "hasn't": 'has not', "haven't": 'have not',
+  "couldn't": 'could not', "shouldn't": 'should not', "wouldn't": 'would not', "it's": 'it is', "that's": 'that is',
+  "there's": 'there is', "let's": 'let us', "i'm": 'I am', "we're": 'we are', "they're": 'they are', "you're": 'you are'};
+const WORDS = {'a lot of': 'multiple', 'lots of': 'multiple', 'hackers': 'attackers', 'hacker': 'attacker', 'bad guys': 'attackers',
+  'bad guy': 'attacker', 'get access': 'obtain access', 'gets access': 'obtains access', 'got access': 'obtained access',
+  'getting access': 'obtaining access', 'pwned': 'compromised', 'pwn': 'compromise', 'creds': 'credentials', 'vulns': 'vulnerabilities',
+  'vuln': 'vulnerability', 'params': 'parameters', 'param': 'parameter', 'db': 'database', 'info': 'information',
+  'admin panel': 'administrative interface', 'prod': 'production', 'env': 'environment', 'repo': 'repository', 'config': 'configuration',
+  'configs': 'configurations', 'devs': 'developers', 'dev team': 'development team', 'app': 'application', 'apps': 'applications',
+  'thru': 'through', 'super easy': 'trivial', 'very easy': 'trivial', 'easy to exploit': 'trivially exploitable'};
+// word edges that skip file names, paths, URLs and query strings (.env, /api/config, ?param=)
+const esc = s => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace("'", "['’]");
+const TIDY = Object.entries({...CONTRACTIONS, ...WORDS})
+  .map(([k, v]) => [new RegExp(`(?<![\\w./\\-?=&:@#])${esc(k)}(?![\\w/\\-=@]|\\.\\w)`, 'gi'), v]);
+const keepCase = (m, rep) => /[A-Z]/.test(m[0]) ? rep[0].toUpperCase() + rep.slice(1) : rep;
+const capWord = (pre, w) => pre + (/^[a-z]+[,;:]?$/.test(w) ? w[0].toUpperCase() + w.slice(1) : w);
+function tidy(text) {
+  return (text || '').split('\n').map(line => {
+    let s = line.replace(/\b(basically|actually|literally|really),?\s+/gi, '').replace(/ & /g, ' and ');
+    for (const [re, rep] of TIDY) s = s.replace(re, m => keepCase(m, rep));
+    s = s.replace(/[ \t]{2,}/g, ' ').replace(/ +([,.;:!?])(?=\s|$)/g, '$1').replace(/(^|\s)i(?=\s)/g, '$1I').trimEnd()
+      .replace(/^(\s*(?:[-*•]\s+|\d+[.)]\s+)?)(\S+)/, (_, p, w) => capWord(p, w))
+      .replace(/(?<!\b(?:e\.g|i\.e|etc|vs|approx))([.!?]\s+)(\S+)/g, (_, p, w) => capWord(p, w));
+    const words = s.trim().split(/\s+/);
+    if (words.length >= 4 && /[\w)"']$/.test(s) && !words.at(-1).includes('://')) s += '.';
+    return s;
+  }).join('\n');
+}
+
+// ---- PoC numbered steps ----
+const renumber = t => { let n = 0; return t.split('\n').map(l => l.replace(/^(\s*)\d+\.(?= |$)/, (_, sp) => `${sp}${++n}.`)).join('\n'); };
+// Enter at cursor s..end -> {text, caret}: adds the next step, or ends the list on an empty step
+function pocEnter(v, s, end) {
+  const ls = v.lastIndexOf('\n', s - 1) + 1;
+  let le = v.indexOf('\n', s); if (le < 0) le = v.length;
+  if (s === end && /^\s*\d+\.\s*$/.test(v.slice(ls, le))) return {text: renumber(v.slice(0, ls) + v.slice(le)), caret: ls};
+  const indent = [...v.slice(0, s).matchAll(/^(\s*)\d+\.(?= |$)/gm)].at(-1)?.[1] ?? '';
+  const head = v.slice(0, s) + `\n${indent}0. `;
+  return {text: renumber(head + v.slice(end)), caret: renumber(head).length};
+}
+// PoC split into step blocks (a numbered line + the lines under it), each with its screenshots;
+// screenshots set to "end" or to a step that no longer exists go after the last block
+function pocBlocks(poc, images) {
+  const blocks = [];
+  for (const line of (poc || '').split('\n')) {
+    const m = /^\s*(\d+)\.(?= |$)/.exec(line);
+    if (m || !blocks.length) blocks.push({step: m ? +m[1] : 0, lines: [line], images: []});
+    else blocks.at(-1).lines.push(line);
+  }
+  const byStep = new Map(blocks.filter(b => b.step).map(b => [b.step, b]));
+  for (const im of images || []) (byStep.get(im.step) || blocks.at(-1)).images.push(im);
+  return blocks.map(b => ({step: b.step, text: b.lines.join('\n').replace(/\n+$/, ''), images: b.images}));
+}
+// Backspace right after a step number removes the number first (like Word), the line's text stays -> {text, caret} or null
+function pocBackspace(v, s) {
+  const ls = v.lastIndexOf('\n', s - 1) + 1, m = /^(\s*)\d+\. ?$/.exec(v.slice(ls, s));
+  return m && s > ls ? {text: renumber(v.slice(0, ls) + m[1] + v.slice(s)), caret: ls + m[1].length} : null;
+}
+// replaces the textarea text but keeps Ctrl+Z working
+function setText(ta, text, caret) {
+  const top = ta.scrollTop;
+  ta.focus(); ta.select();
+  if (!document.execCommand('insertText', false, text)) { ta.value = text; ta.dispatchEvent(new Event('input', {bubbles: true})); }
+  ta.setSelectionRange(caret, caret); ta.scrollTop = top;
+}
+
+// ---- Word report labels per report language ----
+const L = {
+  en: {summary: 'Summary of Findings', bugId: 'Bug ID', vuln: 'Vulnerability', sev: 'Severity', cvss: 'CVSS', score: 'CVSS Score',
+    vector: 'CVSS Vector', target: 'Affected Target / Parameter', desc: 'Description', impact: 'Impact', poc: 'Proof of Concept',
+    rec: 'Recommendation', refs: 'References', by: 'Prepared by', date: 'Date', conf: 'CONFIDENTIAL', page: 'Page', of: 'of',
+    untitled: 'Untitled finding', client: 'the client', locale: 'en-GB', owasp: 'OWASP Top 10',
+    execTitle: 'Executive Summary', scopeTitle: 'Scope and Methodology', scopeL: 'In-scope Targets', period: 'Testing Period',
+    method: 'Methodology', tools: 'Tools Used', status: 'Status', count: 'Findings', info: 'Informational', and: 'and',
+    statuses: {open: 'Open', fixed: 'Fixed', accepted: 'Accepted Risk'},
+    exec: (who, period, n, parts, st) => `A penetration test was performed against ${who || 'the target'}${period ? ` during ${period}` : ''}. ` +
+      `A total of ${n} finding${n === 1 ? ' was' : 's were'} identified${parts ? `: ${parts}` : ''}.${st ? ` Current status: ${st}.` : ''}`,
+    sevNames: {Critical: 'Critical', High: 'High', Medium: 'Medium', Low: 'Low', None: 'Informational'}},
+  id: {summary: 'Ringkasan Temuan', bugId: 'ID Bug', vuln: 'Kerentanan', sev: 'Tingkat Keparahan', cvss: 'CVSS', score: 'Skor CVSS',
+    vector: 'Vektor CVSS', target: 'Target / Parameter Terdampak', desc: 'Deskripsi', impact: 'Dampak', poc: 'Proof of Concept (Bukti Konsep)',
+    rec: 'Rekomendasi', refs: 'Referensi', by: 'Disusun oleh', date: 'Tanggal', conf: 'RAHASIA', page: 'Halaman', of: 'dari',
+    untitled: 'Temuan tanpa judul', client: 'klien', locale: 'id-ID', owasp: 'OWASP Top 10',
+    execTitle: 'Ringkasan Eksekutif', scopeTitle: 'Ruang Lingkup dan Metodologi', scopeL: 'Target dalam Ruang Lingkup', period: 'Periode Pengujian',
+    method: 'Metodologi', tools: 'Tools yang Digunakan', status: 'Status', count: 'Jumlah Temuan', info: 'Informational', and: 'dan',
+    statuses: {open: 'Terbuka', fixed: 'Diperbaiki', accepted: 'Risiko Diterima'},
+    exec: (who, period, n, parts, st) => `Pengujian penetrasi telah dilakukan terhadap ${who || 'target'}${period ? ` pada periode ${period}` : ''}. ` +
+      `Total ditemukan ${n} temuan${parts ? `, yaitu ${parts}` : ''}.${st ? ` Status saat ini: ${st}.` : ''}`,
+    sevNames: {Critical: 'Critical', High: 'High', Medium: 'Medium', Low: 'Low', None: 'Informational'}},   // severities stay in English in every language
+};
+const T = () => L[report.lang] || L.en;
+const fmtDate = d => {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(d || '');
+  return m ? new Date(+m[1], m[2] - 1, +m[3]).toLocaleDateString(T().locale, {day: 'numeric', month: 'long', year: 'numeric'}) : (d || '-');
+};
+
+// Switching the report language swaps built-in template text (desc / impact / rec) to that language.
+// Only fields still identical to the template are swapped; text the user edited is left as written.
+function switchTemplateLang(to) {
+  let swapped = 0, kept = 0;
+  const F = ['desc', 'impact', 'rec'];
+  const bare = s => (s || '').split('\n').map(l => l.replace(/^\s*\d+\.\s+/, '')).join('\n');   // older inserts had no "1. " numbers
+  const same = (a, b) => a === b || bare(a) === bare(b);
+  for (const f of report.findings) {
+    const t = TEMPLATES.find(t => t.id && (t.name === f.name || F.some(k => f[k] && (same(f[k], t[k]) || same(f[k], t.id[k])))));
+    if (!t) continue;
+    const from = to === 'id' ? t : t.id, dest = to === 'id' ? t.id : t;
+    for (const k of F) {
+      if (same(f[k], from[k])) { if (f[k] !== dest[k]) { f[k] = dest[k]; swapped++; } }
+      else if (f[k] && !same(f[k], dest[k])) kept++;
+    }
+  }
+  return {swapped, kept};
+}
+
+// {{target}} / {{client}} placeholders, resolved on export
+const filled = f => Object.fromEntries(Object.entries(f).map(([k, v]) => [k, typeof v !== 'string' ? v : v
+  .replaceAll('{{target}}', f.target.trim().split('\n').map(s => s.trim()).filter(Boolean).join(', ') || '{{target}}')
+  .replaceAll('{{client}}', report.client || T().client)]));
+
+// ---- storage: IndexedDB (quota is a share of free disk, usually many GB); localStorage (~5 MB) only as fallback ----
+const idb = (() => {
+  let db;
+  const open = () => db ??= new Promise((res, rej) => {
+    const r = indexedDB.open('report-maker', 1);
+    r.onupgradeneeded = () => r.result.createObjectStore('kv');
+    r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error);
+  });
+  const run = async (mode, fn) => {
+    const t = (await open()).transaction('kv', mode), req = fn(t.objectStore('kv'));
+    return new Promise((res, rej) => { t.oncomplete = () => res(req.result); t.onerror = t.onabort = () => rej(t.error); });
+  };
+  return {get: k => run('readonly', s => s.get(k)), set: (k, v) => run('readwrite', s => s.put(v, k)), del: k => run('readwrite', s => s.delete(k))};
+})();
+async function unstore(k) { try { await idb.del(k); } catch {} localStorage.removeItem(k); showUsage(); }
+// ponytail: the whole report (screenshots included) is rewritten on each save; store images as separate records if saving ever feels slow
+async function store(k, v) {
+  try { await idb.set(k, v); }
+  catch { localStorage.setItem(k, JSON.stringify(v)); }   // throws again when that is full too
+  showUsage();
+}
+async function restore(k) {
+  let v;
+  try { v = await idb.get(k); } catch {}
+  if (v !== undefined) return v;
+  v = load(k, undefined);                                  // one-time move of data saved by older versions
+  if (v !== undefined) try { await idb.set(k, v); localStorage.removeItem(k); } catch {}
+  return v;
+}
+const size = b => b >= 1073741824 ? (b / 1073741824).toFixed(1) + ' GB' : (b / 1048576).toFixed(1) + ' MB';
+function showUsage() {
+  navigator.storage?.estimate?.().then(({usage, quota}) => { $('#usage').textContent = `Browser storage: ${size(usage)} used of ${size(quota)}`; }).catch(() => {});
+}
+// ---- several reports: each is stored under rm.p.<id>; rm.projects is the index shown in the header ----
+const PKEY = 'rm.projects', AKEY = 'rm.active', pkey = id => 'rm.p.' + id;
+let projects = [];   // [{id, title, client, updated}]
+const projLabel = p => `${p.title || 'Untitled report'}${p.client ? ' – ' + p.client : ''}`;
+function renderProjects() {
+  $('#project').replaceChildren(...[...projects].sort((a, b) => b.updated - a.updated).map(p => new Option(projLabel(p), p.id)));
+  $('#project').value = report.id;
+}
+async function saveNow() {
+  projects = [...projects.filter(p => p.id !== report.id), {id: report.id, title: report.title, client: report.client, updated: Date.now()}];
+  await store(pkey(report.id), report);
+  await store(PKEY, projects);
+  await store(AKEY, report.id);
+  renderProjects(); markSaved();
+}
+let timer = null;
+function save() {
+  clearTimeout(timer);
+  timer = setTimeout(() => { timer = null; saveNow().catch(() => status('could not save: browser storage full, use Save .json', true)); }, 300);
+}
+// writes pending edits right away (before switching or creating reports)
+const flush = () => { if (!timer) return Promise.resolve(); clearTimeout(timer); timer = null; return saveNow(); };
+async function openProject(id) {
+  await flush();
+  const r = await restore(pkey(id));
+  if (!r) return status('could not open that report', true);
+  report = normalize(r); cur = 0; $('#search').value = '';
+  render(); store(AKEY, id);
+}
+const saveLib = () => store(LIB, lib).catch(() => status('could not save templates: browser storage full', true));
+
+function renderList() {
+  const ul = $('#list'), ids = bugIds(), q = $('#search').value.trim().toLowerCase(); ul.replaceChildren();
+  report.findings.forEach((f, i) => {
+    if (q && ![ids.get(f), f.name, f.target, f.owasp].join(' ').toLowerCase().includes(q)) return;
+    const sev = severity(f.cvssScore);
+    const li = document.createElement('li'), b = document.createElement('button');
+    b.type = 'button'; b.setAttribute('aria-current', i === cur);
+    b.innerHTML = `<span class="bar bg-${sev}"></span><span><span class="id"></span><span class="nm"></span></span><span class="sc c-${sev}"></span>`;
+    b.querySelector('.id').textContent = ids.get(f) || `#${i + 1}`;
+    b.querySelector('.nm').textContent = f.name || 'Untitled finding';
+    b.querySelector('.sc').textContent = (f.status === 'fixed' ? '✓ ' : f.status === 'accepted' ? '◌ ' : '') + (f.cvssScore || '-');
+    b.title = (f.name || 'Untitled finding') + (f.status === 'fixed' ? ' (Fixed)' : f.status === 'accepted' ? ' (Accepted risk)' : '');
+    b.onclick = () => { cur = i; render(); };
+    li.append(b); ul.append(li);
+  });
+  $('#count').textContent = q ? `${ul.children.length} / ${report.findings.length}` : report.findings.length;
+  // the editor's Bug ID field shows the automatic ID (read-only) while a prefix is set
+  const auto = !!(report.idPrefix || '').trim(), idField = $('[data-f=bugId]');
+  idField.readOnly = auto;
+  idField.title = auto ? 'Automatic: prefix + position in severity order. Clear the Bug ID prefix in Report to type IDs yourself.' : '';
+  if (auto) idField.value = ids.get(report.findings[cur]) || '';
+  else if (document.activeElement !== idField) idField.value = report.findings[cur].bugId || '';
+}
+
+function renderSev() {
+  const sev = severity(report.findings[cur].cvssScore), el = $('#sev');
+  el.className = `sev c-${sev}`;
+  el.textContent = sev ? `Severity: ${sevLabel(sev)}` : 'Severity: enter CVSS score';
+  renderFold();
+}
+
+// CVSS metrics can be folded away once scored; vector + score stay visible. The choice is remembered (per browser).
+let cvssOpen = true;
+try { cvssOpen = localStorage.getItem('rm.cvssOpen') !== '0'; } catch {}
+function renderFold() {
+  const f = report.findings[cur], btn = $('#cvssFold');
+  btn.textContent = (cvssOpen ? '− ' : '+ ') + 'cvss';
+  btn.setAttribute('aria-expanded', cvssOpen);
+  $('#cvVer').classList.toggle('hidden', !cvssOpen);
+  $('#cvss').classList.toggle('hidden', !cvssOpen);
+  $('#cvssHint').textContent = cvssOpen ? 'pick every metric, or paste a vector'
+    : f.cvssScore ? `CVSS ${verOf(f)} · ${f.cvssScore} ${sevLabel(severity(f.cvssScore))} — click + to change the metrics` : 'not scored yet — click + to pick the metrics';
+}
+$('#cvssFold').onclick = () => {
+  cvssOpen = !cvssOpen;
+  try { localStorage.setItem('rm.cvssOpen', cvssOpen ? '1' : '0'); } catch {}
+  renderFold();
+};
+
+// "where does this screenshot go" choices, from the numbered steps currently in the PoC
+function stepOptions() {
+  const steps = (report.findings[cur].poc || '').split('\n').map(l => /^\s*(\d+)\.\s*(.*)$/.exec(l)).filter(Boolean);
+  return [['0', 'End of PoC'], ...steps.map(m => [m[1], `After step ${m[1]}${m[2] ? ': ' + (m[2].length > 26 ? m[2].slice(0, 25) + '…' : m[2]) : ''}`])];
+}
+function fillStepSelect(sel, step) {
+  const opts = stepOptions();
+  sel.replaceChildren(...opts.map(([v, label]) => new Option(label, v)));
+  sel.value = opts.some(([v]) => +v === step) ? String(step) : '0';
+}
+// keeps the dropdowns in sync while the PoC text is being edited
+const refreshStepSelects = () => document.querySelectorAll('#shots select').forEach((s, i) => fillStepSelect(s, report.findings[cur].images[i]?.step || 0));
+
+function renderShots() {
+  const box = $('#shots'), list = report.findings[cur].images; box.replaceChildren();
+  list.forEach((im, i) => {
+    const fig = document.createElement('figure');
+    fig.innerHTML = `<img alt="PoC screenshot ${i + 1}"><button type="button" class="btn small danger x" aria-label="Remove screenshot ${i + 1}">✕</button>
+      <figcaption>
+        <button type="button" class="btn small" aria-label="Move screenshot ${i + 1} earlier">←</button>
+        <select aria-label="Where screenshot ${i + 1} goes in the PoC"></select>
+        <button type="button" class="btn small" aria-label="Move screenshot ${i + 1} later">→</button>
+      </figcaption>`;
+    fig.querySelector('img').src = im.src;
+    fig.querySelector('.x').onclick = () => { list.splice(i, 1); renderShots(); save(); };
+    const [left, right] = fig.querySelectorAll('figcaption .btn'), sel = fig.querySelector('select');
+    const move = d => { [list[i], list[i + d]] = [list[i + d], list[i]]; renderShots(); save(); };
+    left.disabled = i === 0; right.disabled = i === list.length - 1;
+    left.onclick = () => move(-1); right.onclick = () => move(1);
+    fillStepSelect(sel, im.step);
+    sel.onchange = () => { im.step = +sel.value; save(); };
+    box.append(fig);
+  });
+}
+
+function renderLib() {
+  const sel = $('#tpl'), group = (label, items, p) => {
+    const g = document.createElement('optgroup'); g.label = label;
+    items.forEach((t, i) => g.append(new Option(t.name || 'Untitled', p + i)));
+    return g;
+  };
+  sel.replaceChildren(new Option('Choose a template…', ''), group('Built-in', TEMPLATES, 'b'));
+  if (lib.length) sel.append(group('My templates', lib, 'm'));
+  updateTplButtons();
+}
+const pickTpl = () => { const v = $('#tpl').value; return v ? (v[0] === 'b' ? TEMPLATES : lib)[+v.slice(1)] : null; };
+function updateTplButtons() { const v = $('#tpl').value; $('#insTpl').disabled = !v; $('#delTpl').disabled = v[0] !== 'm'; }
+
+// cvss chips <-> vector field
+function renderCvss() {
+  const ver = verOf(report.findings[cur]), {metrics, order = Object.keys(metrics)} = CV[ver];
+  document.querySelectorAll('[name=cvver]').forEach(r => r.checked = r.value === ver);
+  $('#cvss').innerHTML = order.map(k => !k ? '<div class="spacer"></div>' :
+    `<fieldset><legend>${metrics[k][0]} (${k})</legend><div class="chips">${Object.entries(metrics[k][1]).map(([v, [label]]) =>
+      `<label title="${k}:${v}"><input type="radio" name="cv-${k}" value="${v}">${label}</label>`).join('')}</div></fieldset>`).join('');
+  $('[data-f=cvssVector]').placeholder = ver === '4.0'
+    ? 'CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/VC:H/VI:N/VA:N/SC:N/SI:N/SA:N' : 'CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:N/A:N';
+  syncChips();
+}
+function syncChips() {
+  const f = report.findings[cur], o = CV[verOf(f)].parse(f.cvssVector);
+  document.querySelectorAll('#cvss input').forEach(r => r.checked = !!o && o[r.name.slice(3)] === r.value);
+  $('[data-f=cvssVector]').setAttribute('aria-invalid', !!f.cvssVector && !o);
+}
+// a pasted vector picks its own version; returns true when the version changed
+function setScoreFromVector(f) {
+  const v = (f.cvssVector || '').trim(), old = verOf(f);
+  f.cvssVersion = is4(v) ? '4.0' : /^CVSS:3\.[01]\//.test(v) ? '3.1' : old;
+  const s = scoreOf(f.cvssVersion, v);
+  if (s !== null) f.cvssScore = s.toFixed(1);
+  return f.cvssVersion !== old;
+}
+
+let undo = null;
+const clearUndo = () => { undo = null; $('#undoTidy').classList.add('hidden'); };
+
+function render() {
+  document.querySelectorAll('[data-r]').forEach(el => el.value = report[el.dataset.r] ?? '');
+  const f = report.findings[cur];
+  document.querySelectorAll('[data-f]').forEach(el => el.value = f[el.dataset.f] ?? '');
+  syncOwasp();
+  $('#edTitle').textContent = `finding ${cur + 1} / ${report.findings.length}`;
+  renderList(); renderSev(); renderShots(); renderLib(); renderCvss(); renderExport(); renderProjects(); clearUndo();
+  const idLang = report.lang === 'id';
+  $('#tidyBtn').disabled = idLang;
+  $('#tidyBtn').title = idLang ? 'Tidy wording only works for English text' : 'Formalise wording in Description, Impact and Recommendation (offline rules, no AI)';
+}
+
+document.addEventListener('input', e => {
+  const el = e.target;
+  if (el.dataset.r) {
+    report[el.dataset.r] = el.value;
+    if (el.dataset.r === 'lang') {
+      const {swapped, kept} = switchTemplateLang(el.value), name = el.value === 'id' ? 'Bahasa Indonesia' : 'English';
+      render();
+      if (swapped || kept) status(`template text switched to ${name}: ${swapped} field${swapped === 1 ? '' : 's'}` +
+        (kept ? ` · ${kept} edited field${kept === 1 ? '' : 's'} left as written` : ''));
+    }
+    else if (el.dataset.r === 'idPrefix') renderList();
+  }
+  else if (el.dataset.f) {
+    const f = report.findings[cur];
+    f[el.dataset.f] = el.value;
+    if (el.dataset.f === 'cvssVector') { setScoreFromVector(f) ? renderCvss() : syncChips(); $('[data-f=cvssScore]').value = f.cvssScore; }
+    if (el.dataset.f === 'poc') refreshStepSelects();
+    renderList(); renderSev(); clearUndo();
+  }
+  else return;
+  save();
+});
+
+$('#cvss').addEventListener('change', () => {
+  const f = report.findings[cur], ver = verOf(f), keys = Object.keys(CV[ver].metrics);
+  const o = Object.fromEntries(keys.map(k => [k, document.querySelector(`[name=cv-${k}]:checked`)?.value]));
+  if (Object.values(o).some(v => !v)) return status(`pick all ${keys.length} metrics to get a score`);
+  f.cvssVector = CV[ver].build(o, f.cvssVector); f.cvssScore = scoreOf(ver, f.cvssVector).toFixed(1);
+  $('[data-f=cvssVector]').value = f.cvssVector; $('[data-f=cvssScore]').value = f.cvssScore;
+  syncChips(); renderList(); renderSev(); save();
+});
+$('#cvVer').addEventListener('change', async e => {
+  const f = report.findings[cur], ver = e.target.value;
+  if (f.cvssVector && !await ask('Switch CVSS version?', ['Switching to ', `CVSS ${ver}`, ' clears the current vector and score of this finding.'], 'Switch')) return renderCvss();
+  f.cvssVersion = ver; f.cvssVector = ''; f.cvssScore = '';
+  $('[data-f=cvssVector]').value = ''; $('[data-f=cvssScore]').value = '';
+  renderCvss(); renderList(); renderSev(); save();
+});
+
+// Word-like numbered lists in a textarea. always = true (PoC): starts at "1. " and Enter always adds the next step.
+// always = false (Recommendation): a list only once a line starts with "1. "; otherwise Enter is a plain new line (paragraphs).
+function numberedList(ta, always) {
+  if (always) {
+    ta.addEventListener('focus', () => { if (!ta.value) setText(ta, '1. ', 3); });
+    ta.addEventListener('blur', () => { if (ta.value.trim() === '1.') { ta.value = ''; ta.dispatchEvent(new Event('input', {bubbles: true})); } });
+  }
+  // any edit (Backspace, Delete, cut, paste, removing a line) renumbers; the caret keeps its place
+  ta.addEventListener('input', () => {
+    const v = ta.value, t = renumber(v);
+    if (t !== v) setText(ta, t, renumber(v.slice(0, ta.selectionStart)).length);
+  });
+  ta.addEventListener('keydown', e => {
+    if (e.key !== 'Backspace' || ta.selectionStart !== ta.selectionEnd || e.ctrlKey || e.altKey || e.isComposing) return;
+    const r = pocBackspace(ta.value, ta.selectionStart);
+    if (r) { e.preventDefault(); setText(ta, r.text, r.caret); }
+  });
+  ta.addEventListener('keydown', e => {
+    if (e.key !== 'Enter' || e.shiftKey || e.ctrlKey || e.altKey || e.isComposing) return;
+    const v = ta.value, s = ta.selectionStart, line = v.slice(v.lastIndexOf('\n', s - 1) + 1, s);
+    if (!always && !/^\s*\d+\.(?= |$)/.test(line)) return;   // not in a numbered line: normal Enter
+    e.preventDefault();
+    const {text, caret} = pocEnter(v, s, ta.selectionEnd);
+    setText(ta, text, caret);
+  });
+}
+const poc = $('[data-f=poc]');
+numberedList(poc, true);
+numberedList($('[data-f=rec]'), false);
+
+// ---- OWASP Top 10:2025 (names from owasp.org/Top10/2025) ----
+const OWASP_2025 = ['A01:2025 – Broken Access Control', 'A02:2025 – Security Misconfiguration', 'A03:2025 – Software Supply Chain Failures',
+  'A04:2025 – Cryptographic Failures', 'A05:2025 – Injection', 'A06:2025 – Insecure Design', 'A07:2025 – Authentication Failures',
+  'A08:2025 – Software or Data Integrity Failures', 'A09:2025 – Security Logging and Alerting Failures', 'A10:2025 – Mishandling of Exceptional Conditions'];
+// previous edition, offered only as a fallback for issues no 2025 category covers
+const OWASP_2021 = ['A01:2021 – Broken Access Control', 'A02:2021 – Cryptographic Failures', 'A03:2021 – Injection', 'A04:2021 – Insecure Design',
+  'A05:2021 – Security Misconfiguration', 'A06:2021 – Vulnerable and Outdated Components', 'A07:2021 – Identification and Authentication Failures',
+  'A08:2021 – Software and Data Integrity Failures', 'A09:2021 – Security Logging and Monitoring Failures', 'A10:2021 – Server-Side Request Forgery (SSRF)'];
+// A finding can have several OWASP categories. They are stored one per line in f.owasp, so every export
+// (Word table cell, CEH template, Markdown) keeps working with plain text.
+const owaspOf = f => (f.owasp || '').split('\n').map(s => s.trim()).filter(Boolean);
+const setOwasp = (f, list) => { f.owasp = [...new Set(list)].join('\n'); };
+const optGroup = (label, list, taken) => {
+  const g = document.createElement('optgroup'); g.label = label;
+  g.append(...list.map(o => { const op = new Option((taken.includes(o) ? '✓ ' : '') + o, o); op.disabled = taken.includes(o); return op; }));
+  return g;
+};
+// chips for the chosen categories (× removes one) + the "add" dropdown, with already chosen ones ticked and disabled
+function syncOwasp() {
+  const f = report.findings[cur], list = owaspOf(f), box = $('#owaspTags');
+  box.replaceChildren(...list.map(o => {
+    const t = document.createElement('span'); t.className = 'tag'; t.setAttribute('role', 'listitem');
+    t.innerHTML = '<span></span><button type="button">×</button>';
+    t.firstChild.textContent = o;
+    const b = t.querySelector('button'); b.title = b.ariaLabel = `Remove ${o}`;
+    b.onclick = () => { setOwasp(f, owaspOf(f).filter(x => x !== o)); syncOwasp(); renderList(); save(); };
+    return t;
+  }));
+  if (!list.length) box.innerHTML = '<span class="empty">No category yet: add one with the list on the right</span>';
+  $('#owaspAdd').replaceChildren(new Option('+ Add category…', ''), optGroup('OWASP Top 10:2025 (latest)', OWASP_2025, list),
+    optGroup('OWASP Top 10:2021 (fallback)', OWASP_2021, list), new Option('Other (type your own)…', '__other'));
+}
+$('#owaspAdd').addEventListener('change', async e => {
+  const f = report.findings[cur];
+  let v = e.target.value;
+  e.target.value = '';
+  if (v === '__other') {
+    v = await ask('Add a category', ['Type a category that is not in the list, for example from the ', 'OWASP API Security Top 10',
+      ' or the ', 'Mobile Top 10', '.'], 'Add category', {input: 'API1:2023 – Broken Object Level Authorization', tone: 'primary'});
+    v = v && ([...OWASP_2025, ...OWASP_2021].find(o => o.toLowerCase() === v.toLowerCase()) || v);
+  }
+  if (!v) return;
+  if (owaspOf(f).includes(v)) return status(`"${v}" is already on this finding`);
+  setOwasp(f, [...owaspOf(f), v]); syncOwasp(); renderList(); save();
+});
+const owaspFromRefs = refs => { const m = /owasp\.org\/Top10\/2025\/(A\d\d)_2025-/.exec(refs || ''); return m ? OWASP_2025.find(o => o.startsWith(m[1])) || '' : ''; };
+
+// ---- Word templates (.docx with +++ placeholders, filled by docx-templates) ----
+const WT = 'rm.wordtpl';
+let userTpls = [];
+// shipped templates + private ones from the optional, git-ignored word-templates.local.js
+const builtinTpls = [...(typeof WORD_TEMPLATES === 'undefined' ? [] : WORD_TEMPLATES), ...(window.WORD_TEMPLATES_LOCAL || [])];
+const allWordTpls = () => [...builtinTpls, ...userTpls];
+const isBuiltin = name => builtinTpls.some(t => t.name === name);
+function renderExport() {
+  if (!allWordTpls().some(t => t.name === report.wordTpl)) report.wordTpl = '';
+  $('#wordTpl').replaceChildren(new Option('Default (built-in layout)', ''),
+    ...allWordTpls().map(t => new Option(t.name + (isBuiltin(t.name) ? '' : ' (yours)'), t.name)));
+  $('#wordTpl').value = report.wordTpl;
+  $('#delWordTpl').disabled = !report.wordTpl || isBuiltin(report.wordTpl);
+  document.querySelectorAll('[data-inc]').forEach(c => c.checked = !!report.include[c.dataset.inc]);
+  $('#incl').disabled = !!report.wordTpl;
+  $('#inclNote').textContent = report.wordTpl ? `"${report.wordTpl}" keeps its own layout: it only shows what its placeholders use.` : '';
+  const ps = $('#platform');
+  if (!ps.options.length) ps.append(...Object.entries(PLATFORMS).map(([k, p]) => new Option(p.name, k)));
+  ps.value = PLATFORMS[report.platform] ? report.platform : 'hackerone';
+}
+$('#wordTpl').onchange = e => { report.wordTpl = e.target.value; renderExport(); save(); };
+$('#incl').addEventListener('change', e => { const k = e.target.dataset.inc; if (k) { report.include[k] = e.target.checked; save(); } });
+$('#platform').onchange = e => { report.platform = e.target.value; save(); };
+$('#addWordTpl').onclick = () => $('#wordTplFile').click();
+$('#wordTplFile').onchange = async e => {
+  const file = e.target.files[0]; e.target.value = '';
+  if (!file) return;
+  const u8 = new Uint8Array(await file.arrayBuffer());
+  if (u8[0] !== 0x50 || u8[1] !== 0x4b) return status('that is not a .docx file', true);
+  const name = file.name.replace(/\.docx$/i, '');
+  if (isBuiltin(name)) return status('a built-in template already uses that name, rename the file', true);
+  let s = '';
+  for (let i = 0; i < u8.length; i += 0x8000) s += String.fromCharCode(...u8.subarray(i, i + 0x8000));
+  userTpls = [...userTpls.filter(t => t.name !== name), {name, b64: btoa(s)}];
+  store(WT, userTpls).then(() => status(`added Word template "${name}"`), () => status('could not save template: browser storage full', true));
+  report.wordTpl = name; renderExport(); save();
+};
+$('#delWordTpl').onclick = async () => {
+  if (!await ask('Delete Word template?', ['Delete your Word template ', report.wordTpl, '? Reports you already exported are not affected.'])) return;
+  userTpls = userTpls.filter(t => t.name !== report.wordTpl);
+  store(WT, userTpls).catch(() => status('could not save: browser storage full', true));
+  report.wordTpl = ''; renderExport(); save();
+};
+
+const SEV_ROWS = ['Critical', 'High', 'Medium', 'Low', 'None'];   // 'None' = informational / unscored
+const sevCounts = F => { const c = Object.fromEntries(SEV_ROWS.map(s => [s, 0])); F.forEach(f => c[severity(f.cvssScore) || 'None']++); return c; };
+const testPeriod = () => [report.testStart, report.testEnd].filter(Boolean).map(fmtDate).join(' – ');
+
+function templateData() {
+  const t = T(), F = exportFindings(), c = sevCounts(F);
+  return {
+    title: report.title || '', client: report.client || '', target: report.client || '-', tester: report.tester || '',
+    date: fmtDate(report.date), count: F.length,
+    scope: report.scope || '-', period: testPeriod() || '-', methodology: report.methodology || '-', tools: report.tools || '-',
+    summary: {critical: c.Critical, high: c.High, medium: c.Medium, low: c.Low, info: c.None, total: F.length},
+    findings: F.map((f, i) => {
+      const s = severity(f.cvssScore);
+      return {no: i + 1, bugId: f.bugId || '', name: f.name || t.untitled, target: f.target || '-', severity: s ? t.sevNames[s] : '-',
+        score: f.cvssScore || '-', cvssVersion: verOf(f), vector: f.cvssVector || '-', owasp: f.owasp || '-', status: t.statuses[f.status] || '-',
+        desc: f.desc || '-', impact: f.impact || '-', poc: f.poc || '-', rec: f.rec || '-', refs: f.refs || '-', images: f.images,
+        // +++FOR s IN $f.steps+++ : each step's text with the screenshots placed under it
+        steps: f.poc.trim() || f.images.length ? pocBlocks(f.poc, f.images) : [{step: 0, text: '-', images: []}]};
+    }),
+  };
+}
+
+// reads one file out of a .docx (zip) through its central directory
+async function zipText(u8, want) {
+  const dv = new DataView(u8.buffer, u8.byteOffset, u8.byteLength), dec = b => new TextDecoder().decode(b);
+  let e = u8.length - 22;
+  while (e >= 0 && dv.getUint32(e, true) !== 0x06054b50) e--;
+  if (e < 0) return null;
+  for (let k = 0, p = dv.getUint32(e + 16, true); k < dv.getUint16(e + 10, true); k++) {
+    const method = dv.getUint16(p + 10, true), size = dv.getUint32(p + 20, true), nl = dv.getUint16(p + 28, true), off = dv.getUint32(p + 42, true);
+    if (dec(u8.subarray(p + 46, p + 46 + nl)) === want) {
+      const data = u8.subarray(off + 30 + dv.getUint16(off + 26, true) + dv.getUint16(off + 28, true)).subarray(0, size);
+      return method === 0 ? dec(data) : new Response(new Blob([data]).stream().pipeThrough(new DecompressionStream('deflate-raw'))).text();
+    }
+    p += 46 + nl + dv.getUint16(p + 30, true) + dv.getUint16(p + 32, true);
+  }
+  return null;
+}
+// usable width in cm where +++IMAGE poc(...)+++ sits: its table cell (tcW, else the grid column) minus the cell
+// margins, or the page text width when it is not in a table. ponytail: ignores merged cells (gridSpan) -> pass a width by hand there
+function imageWidthCm(xml) {
+  xml = xml || '';
+  const num = (re, s, d) => { const m = re.exec(s); return m ? parseFloat(m[1]) : d; }, at = xml.indexOf('IMAGE poc(');
+  const pgMar = /<w:pgMar\b[^>]*>/.exec(xml)?.[0] || '';
+  let w = num(/<w:pgSz\b[^>]*\bw:w="([\d.]+)"/, xml, 11906) - num(/w:left="([\d.]+)"/, pgMar, 1440) - num(/w:right="([\d.]+)"/, pgMar, 1440);
+  const tc = Math.max(xml.lastIndexOf('<w:tc>', at), xml.lastIndexOf('<w:tc ', at));
+  if (at >= 0 && tc > xml.lastIndexOf('</w:tc>', at)) {
+    const tcPr = /^<w:tc\b[^>]*>\s*<w:tcPr>([\s\S]*?)<\/w:tcPr>/.exec(xml.slice(tc))?.[1] || '';
+    let cw = num(/<w:tcW\b(?=[^>]*w:type="dxa")[^>]*\bw:w="([\d.]+)"/, tcPr, 0);
+    if (!cw) {
+      const tbl = xml.lastIndexOf('<w:tbl>', tc), tr = Math.max(xml.lastIndexOf('<w:tr>', tc), xml.lastIndexOf('<w:tr ', tc));
+      const col = (xml.slice(tr, tc).match(/<w:tc[ >]/g) || []).length;
+      cw = [...xml.slice(tbl, xml.indexOf('</w:tblGrid>', tbl)).matchAll(/<w:gridCol\b[^>]*w:w="([\d.]+)"/g)].map(m => +m[1])[col] || 0;
+    }
+    if (cw) {
+      const mar = /<w:tcMar>([\s\S]*?)<\/w:tcMar>/.exec(tcPr)?.[1] || '';
+      w = cw - num(/<w:(?:left|start)\b[^>]*w:w="([\d.]+)"/, mar, 108) - num(/<w:(?:right|end)\b[^>]*w:w="([\d.]+)"/, mar, 108);
+    }
+  }
+  return w / 567;   // 567 twips per cm
+}
+// +++IMAGE poc($img)+++ : screenshot at its natural size, shrunk to fit maxCm wide and 20 cm tall
+async function pocImage(im, maxCm = 15) {
+  const src = im.src || im, img = new Image(); img.src = src; await img.decode();
+  let width = Math.min(maxCm, img.naturalWidth / 96 * 2.54), height = width * img.naturalHeight / img.naturalWidth;
+  if (height > 20) { width *= 20 / height; height = 20; }
+  const [, type, data] = /^data:image\/(\w+);base64,(.*)$/.exec(src);
+  return {width, height, data, extension: '.' + (type === 'jpeg' ? 'jpg' : type)};
+}
+async function exportWordTemplate(tpl) {
+  // the library is an ES module that can finish loading a moment after the page: wait for it (up to 10 s) instead of failing
+  if (typeof createReport === 'undefined') await new Promise(res => { addEventListener('docx-templates-ready', res, {once: true}); setTimeout(res, 10000); });
+  if (typeof createReport === 'undefined') throw new Error('docx-templates library failed to load (offline?)');
+  const template = Uint8Array.from(atob(tpl.b64), c => c.charCodeAt(0));
+  const fit = imageWidthCm(await zipText(template, 'word/document.xml'));   // so screenshots fit the template's table cell
+  const out = await createReport({template, data: templateData(), additionalJsContext: {poc: (im, cm) => pocImage(im, cm || fit)}});
+  return new Blob([out], {type: DOCX_MIME});
+}
+
+// ---- Bug bounty Markdown ----
+const PLATFORMS = {
+  hackerone: {name: 'HackerOne', p: false, h: ['Summary', 'Steps To Reproduce', 'Impact', 'Recommended Fix', 'Supporting Material/References']},
+  bugcrowd:  {name: 'Bugcrowd', p: true, h: ['Description', 'Steps to Reproduce', 'Impact', 'Remediation', 'References']},
+  intigriti: {name: 'Intigriti', p: false, h: ['Description', 'Steps to Reproduce', 'Impact', 'Recommended Fix', 'References']},
+  yeswehack: {name: 'YesWeHack', p: false, h: ['Description', 'Exploitation', 'Impact', 'Remediation', 'References']},
+  redstorm:  {name: 'RedStorm', p: true, h: ['Description', 'Steps to Reproduce', 'Impact', 'Recommendation', 'References'],
+              id: ['Deskripsi', 'Langkah Reproduksi', 'Dampak', 'Rekomendasi Perbaikan', 'Referensi']},
+};
+const P_LEVEL = {Critical: 'P1', High: 'P2', Medium: 'P3', Low: 'P4', None: 'P5'};
+// numbered steps stay a list; request/response lines between them become indented code blocks
+function mdSteps(poc) {
+  const lines = (poc || '').split('\n'), num = l => /^\s*\d+\.\s/.test(l);
+  if (!lines.some(num)) return poc || '';
+  const out = []; let code = [];
+  const flush = () => { while (code.length && !code.at(-1).trim()) code.pop(); if (code.length) out.push('   ```', ...code.map(c => '   ' + c), '   ```'); code = []; };
+  for (const l of lines) { if (num(l)) { flush(); out.push(l); } else if (code.length || l.trim()) code.push(l); }
+  flush();
+  return out.join('\n');
+}
+function toMarkdown(raw, key) {
+  const pf = PLATFORMS[key] || PLATFORMS.hackerone, f = filled(raw), s = severity(f.cvssScore);
+  const idl = !!pf.id && report.lang === 'id', h = idl ? pf.id : pf.h, sevWord = s ? (idl ? L.id : L.en).sevNames[s] : '';
+  const cvss = f.cvssScore ? `CVSS ${verOf(f)} ${f.cvssScore}${f.cvssVector ? ` (\`${f.cvssVector}\`)` : ''}` : '';
+  const sevLine = [pf.p && s ? `${P_LEVEL[s]} (${sevWord})` : sevWord, cvss].filter(Boolean).join(' — ');
+  const targets = (f.target || '').split('\n').map(x => x.trim()).filter(Boolean).map(x => '`' + x + '`').join(', ');
+  const meta = [
+    targets && `**${idl ? 'Target' : 'Asset / Endpoint'}:** ${targets}`,
+    sevLine && `**${idl ? 'Tingkat risiko (saran)' : pf.p ? 'Suggested priority' : 'Severity'}:** ${sevLine}`,
+    f.owasp && `**${idl ? 'Kategori' : 'Weakness'}:** ${owaspOf(f).join(', ')}`,
+  ].filter(Boolean).join('  \n');
+  const sec = (title, body) => body && body.trim() ? `## ${title}\n${body.trim()}` : '';
+  const refs = (f.refs || '').split('\n').map(r => r.trim()).filter(Boolean).map(r => `- ${r}`).join('\n');
+  const n = (f.images || []).length;
+  const shots = n ? `> ${idl ? `Lampirkan ${n} screenshot dari laporan ini sebagai bukti.` : `Attach the ${n} screenshot(s) from this finding as supporting material.`}` : '';
+  return [`# ${f.name || T().untitled}`, meta, sec(h[0], f.desc), sec(h[1], mdSteps(f.poc)), shots, sec(h[2], f.impact), sec(h[3], f.rec), sec(h[4], refs)]
+    .filter(Boolean).join('\n\n') + '\n';
+}
+$('#copyMd').onclick = async () => {
+  const md = toMarkdown(report.findings[cur], report.platform);
+  try { await navigator.clipboard.writeText(md); }
+  catch { const ta = Object.assign(document.createElement('textarea'), {value: md}); document.body.append(ta); ta.select(); document.execCommand('copy'); ta.remove(); }
+  status(`copied as ${(PLATFORMS[report.platform] || PLATFORMS.hackerone).name} Markdown`);
+};
+
+$('#tpl').onchange = updateTplButtons;
+$('#insTpl').onclick = () => {
+  const t = pickTpl(); if (!t) return;
+  const f = report.findings[cur], data = {...blank(), ...structuredClone(t)}, ver = verOf(f);
+  data.images = normImages(data.images);
+  // keep the finding's CVSS version; drop a template vector written for the other version
+  data.cvssVersion = ver;
+  if (ver === '4.0' && data.cvss4Vector) data.cvssVector = data.cvss4Vector;
+  if (report.lang === 'id' && data.id) Object.assign(data, data.id);
+  if (!data.owasp) data.owasp = owaspFromRefs(data.refs);
+  delete data.cvss4Vector; delete data.id;
+  if (data.cvssVector && !CV[ver].parse(data.cvssVector)) Object.assign(data, {cvssVector: '', cvssScore: ''});
+  if (!f.name && !f.desc && !f.impact && !f.rec) {
+    report.findings[cur] = {...data, bugId: f.bugId, target: f.target || data.target, poc: f.poc || data.poc, images: f.images.length ? f.images : data.images};
+  } else { report.findings.push({...data, bugId: ''}); cur = report.findings.length - 1; }
+  setScoreFromVector(report.findings[cur]);
+  render(); save(); status(`inserted "${t.name}"${report.findings[cur].cvssVector ? '' : ` (pick CVSS ${ver} metrics)`}`);
+};
+$('#delTpl').onclick = async () => {
+  const v = $('#tpl').value; if (v[0] !== 'm') return;
+  const t = lib[+v.slice(1)];
+  if (await ask('Delete template?', ['Delete ', t.name, ' from My templates? Findings that already use it keep their text.'])) { lib.splice(+v.slice(1), 1); saveLib(); renderLib(); status('template deleted'); }
+};
+
+$('#tidyBtn').onclick = () => {
+  const f = report.findings[cur], before = {desc: f.desc, impact: f.impact, rec: f.rec};
+  let n = 0;
+  for (const k in before) { const t = tidy(f[k]); if (t !== f[k]) { f[k] = t; n++; } }
+  if (!n) return status('nothing to tidy');
+  render(); save();
+  undo = {i: cur, before}; $('#undoTidy').classList.remove('hidden');
+  status(`✎ tidied ${n} field${n > 1 ? 's' : ''}`);
+};
+$('#undoTidy').onclick = () => { if (!undo) return; Object.assign(report.findings[undo.i], undo.before); cur = undo.i; render(); save(); status('tidy undone'); };
+
+$('#addFinding').onclick = () => { report.findings.push({...blank(), cvssVersion: verOf(report.findings[cur])}); cur = report.findings.length - 1; render(); save(); $('[data-f=bugId]').focus(); };
+// same vulnerability on another endpoint: copy the write-up, start target/PoC/screenshots empty
+$('#dupFinding').onclick = () => {
+  const copy = {...structuredClone(report.findings[cur]), bugId: '', target: '', poc: '', images: [], status: 'open'};
+  report.findings.splice(cur + 1, 0, copy); cur++;
+  $('#search').value = ''; render(); save();
+  status('duplicated: fill in the new target and PoC'); $('[data-f=target]').focus();
+};
+$('#search').addEventListener('input', renderList);
+$('#search').addEventListener('keydown', e => { if (e.key === 'Escape') { e.target.value = ''; renderList(); e.target.blur(); } });
+const step = d => { const n = report.findings.length; cur = (cur + d + n) % n; render(); };
+document.addEventListener('keydown', e => {
+  const k = e.key.toLowerCase(), ctrl = (e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey, alt = e.altKey && !e.ctrlKey && !e.metaKey;
+  if ($('#ask').open) return;   // no shortcuts behind an open dialog
+  const typing = /^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement?.tagName);
+  const act = ctrl && k === 's' ? '#exportJson' : ctrl && k === 'e' ? '#exportDocx' : alt && k === 'n' ? '#addFinding' : alt && k === 'c' ? '#dupFinding' : null;
+  if (act) { e.preventDefault(); $(act).click(); }
+  else if (alt && (k === 'arrowup' || k === 'arrowdown')) { e.preventDefault(); step(k === 'arrowup' ? -1 : 1); }
+  else if (k === '/' && !typing && !e.ctrlKey && !e.altKey) { e.preventDefault(); $('#search').focus(); }
+});
+
+$('#sortFindings').onclick = () => {
+  const open = report.findings[cur];
+  report.findings = bySeverity(report.findings); cur = report.findings.indexOf(open);
+  render(); save(); status('findings sorted by severity');
+};
+$('#delFinding').onclick = async () => {
+  const f = report.findings[cur], n = f.images.length;
+  if (!await ask('Delete this finding?', ['Delete ', `${bugIds().get(f) || ''} ${f.name || 'Untitled finding'}`.trim(), n ? ` and its ${n} screenshot${n === 1 ? '' : 's'}?` : '?'], 'Delete finding')) return;
+  report.findings.splice(cur, 1);
+  if (!report.findings.length) report.findings.push(blank());
+  cur = Math.min(cur, report.findings.length - 1); render(); save();
+};
+$('#project').onchange = e => openProject(e.target.value);
+// a new report keeps the working settings (language, prefix, format, sections, tester, methodology) of the current one
+const CARRY = ['lang', 'idPrefix', 'wordTpl', 'platform', 'include', 'tester', 'methodology', 'tools'];
+$('#newReport').onclick = async () => {
+  await flush();
+  report = normalize({...newReport(), ...Object.fromEntries(CARRY.map(k => [k, structuredClone(report[k])]))});
+  cur = 0; $('#search').value = '';
+  await saveNow(); render(); status('new report started (previous one kept in the list)');
+  $('[data-r=title]').select();
+};
+async function deleteReport() {
+  const n = report.findings.filter(f => f.name || f.desc || f.poc || f.images.length).length, name = projLabel(report);
+  if (!await ask('Delete this report?', ['Are you sure you want to delete ', name, '? ' +
+    (n ? `Its ${n} finding${n === 1 ? '' : 's'} and screenshots will be removed permanently. ` : 'It will be removed permanently. ') +
+    'Use Save .json first if you might need it later.'], 'Delete report')) return;
+  clearTimeout(timer); timer = null;
+  await unstore(pkey(report.id));
+  projects = projects.filter(p => p.id !== report.id);
+  await store(PKEY, projects);
+  const next = [...projects].sort((a, b) => b.updated - a.updated)[0];
+  if (next) await openProject(next.id);
+  else { report = normalize(newReport()); cur = 0; await saveNow(); render(); }
+  status(`deleted "${name}"`);
+}
+$('#delReport').onclick = deleteReport;
+$('#delReportTop').onclick = deleteReport;
+$('#toLib').onclick = () => {
+  const f = report.findings[cur];
+  if (!f.name) return status('give the finding a name first', true);
+  const i = lib.findIndex(x => x.name === f.name);
+  const entry = structuredClone(f);
+  i >= 0 ? lib[i] = entry : lib.push(entry);
+  saveLib(); renderLib(); status(`★ "${f.name}" saved to My templates`);
+};
+
+// screenshots
+const readImg = file => new Promise(r => { const fr = new FileReader(); fr.onload = () => r(fr.result); fr.readAsDataURL(file); });
+async function addImages(files) {
+  const imgs = [...files].filter(f => /^image\/(png|jpeg|gif)$/.test(f.type));
+  if (!imgs.length) return;
+  // new screenshots go under the last step written so far (paste-as-you-go); the dropdown changes it
+  const steps = [...(report.findings[cur].poc || '').matchAll(/^\s*(\d+)\.(?= |$)/gm)], step = steps.length ? +steps.at(-1)[1] : 0;
+  for (const f of imgs) report.findings[cur].images.push({src: await readImg(f), step});
+  renderShots(); save();
+}
+$('#pickImg').onclick = () => $('#imgFile').click();
+$('#imgFile').onchange = e => { addImages(e.target.files); e.target.value = ''; };
+document.addEventListener('paste', e => { const files = [...e.clipboardData.files]; if (files.length) { e.preventDefault(); addImages(files); } });
+const drop = $('#drop');
+drop.addEventListener('dragover', e => { e.preventDefault(); drop.style.borderColor = 'var(--green)'; });
+drop.addEventListener('dragleave', () => drop.style.borderColor = '');
+drop.addEventListener('drop', e => { e.preventDefault(); drop.style.borderColor = ''; addImages(e.dataTransfer.files); });
+
+// json backup
+const fileName = ext => `${(report.title || 'report').replace(/[^\w\- ]+/g, '').trim() || 'report'}.${ext}`;
+function download(blob, name) { const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 1000); }
+const DOCX_MIME = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
+// Opens "Save As" first (it needs the click's user activation, and building can take a while), returns a writer.
+// Browsers without the API (Firefox) fall back to the Downloads folder.
+// The browser does not remember the folder for pages opened from a file (file://), so the app keeps the last saved
+// file's handle itself (IndexedDB can store it) and opens the dialog next to it; the first time it opens in Downloads.
+const LAST_SAVE = 'rm.lastSave';
+let lastSave = null;
+async function saveTarget(name, description, mime, ext) {
+  if (!window.showSaveFilePicker) return async blob => { download(blob, name); return `${name} (Downloads)`; };
+  const opts = {suggestedName: name, types: [{description, accept: {[mime]: [ext]}}]};
+  let handle;
+  try { handle = await showSaveFilePicker({...opts, startIn: lastSave || 'downloads'}); }
+  catch (e) {
+    if (e.name === 'AbortError' || !lastSave) throw e;
+    handle = await showSaveFilePicker({...opts, startIn: 'downloads'});   // last folder no longer exists
+  }
+  return async blob => {
+    const w = await handle.createWritable(); await w.write(blob); await w.close();
+    lastSave = handle; idb.set(LAST_SAVE, handle).catch(() => {});      // next "Save As" opens in this folder
+    return handle.name;
+  };
+}
+// runs one export: pick location -> build -> write, with cancel/error reporting
+async function saveFlow(target, build) {
+  let save;
+  try { save = await target(); }
+  catch (e) { return e.name === 'AbortError' ? status('save cancelled') : status('save failed: ' + e.message, true); }
+  try { status('saving…'); status(`✓ saved ${await save(await build())}`); }
+  catch (e) { console.error(e); status('export failed: ' + e.message, true); }
+}
+$('#exportJson').onclick = () => saveFlow(() => saveTarget(fileName('json'), 'Report backup', 'application/json', '.json'),
+  () => new Blob([JSON.stringify(report, null, 2)], {type: 'application/json'}));
+$('#importBtn').onclick = () => $('#importFile').click();
+$('#importFile').onchange = async e => {
+  const file = e.target.files[0]; e.target.value = '';
+  if (!file) return;
+  try {
+    const data = JSON.parse(await file.text());
+    if (!Array.isArray(data.findings)) throw 0;
+    data.findings = data.findings.map(f => ({...f, images: normImages(f.images)}));
+    await flush();
+    report = normalize({...data, id: uid()});   // opens as a new report, never overwrites the current one
+    cur = 0; $('#search').value = '';
+    await saveNow(); render(); status(`opened ${file.name} as a new report`);
+  } catch { status('not a valid report .json', true); }
+};
+
+// ---- Word export ----
+// severity fills, checked with the dataviz palette validator (CVD ΔE ≥ 16, normal ≥ 17); every use also carries a text label
+const SEV_HEX = {Critical: '951B2F', High: 'D0510B', Medium: 'E2A500', Low: '3577BC', None: 'A4A9B0'};
+const SEV_INK = {Medium: '1C1D1F', None: '1C1D1F'};   // dark text where white on the fill would be too faint
+const ink = s => SEV_INK[s] || 'FFFFFF';
+
+// findings per severity as horizontal bars (canvas -> PNG); returns {data, width, height} in px for docx
+async function severityChart(counts, t) {
+  const S = 2, W = 560, rowH = 32, barH = 14, labelW = 120, top = 6, H = SEV_ROWS.length * rowH + top * 2;
+  const max = Math.max(1, ...SEV_ROWS.map(r => counts[r])), span = W - labelW - 48;
+  const c = document.createElement('canvas'); c.width = W * S; c.height = H * S;
+  const g = c.getContext('2d'); g.scale(S, S);
+  g.fillStyle = '#FFFFFF'; g.fillRect(0, 0, W, H);
+  g.textBaseline = 'middle';
+  SEV_ROWS.forEach((r, i) => {
+    const y = top + i * rowH + rowH / 2, w = counts[r] / max * span;
+    g.font = '13px Calibri, "Segoe UI", sans-serif'; g.fillStyle = '#404040'; g.textAlign = 'right';
+    g.fillText(r === 'None' ? t.info : t.sevNames[r], labelW - 14, y);
+    if (w > 0) {   // square at the baseline, 4px rounded data end
+      const x = labelW, bw = Math.max(w, 4), by = y - barH / 2, rr = 4;
+      g.fillStyle = '#' + SEV_HEX[r];
+      g.beginPath(); g.moveTo(x, by); g.lineTo(x + bw - rr, by); g.arcTo(x + bw, by, x + bw, by + rr, rr);
+      g.lineTo(x + bw, by + barH - rr); g.arcTo(x + bw, by + barH, x + bw - rr, by + barH, rr); g.lineTo(x, by + barH); g.closePath(); g.fill();
+    }
+    g.font = 'bold 13px Calibri, "Segoe UI", sans-serif'; g.fillStyle = '#1C1D1F'; g.textAlign = 'left';
+    g.fillText(String(counts[r]), labelW + w + 8, y);
+  });
+  g.strokeStyle = '#C9C9C9'; g.lineWidth = 1;   // recessive baseline
+  g.beginPath(); g.moveTo(labelW - 0.5, top); g.lineTo(labelW - 0.5, H - top); g.stroke();
+  const blob = await new Promise(res => c.toBlob(res, 'image/png'));
+  return {data: new Uint8Array(await blob.arrayBuffer()), width: W, height: H};
+}
+
+async function exportDocx() {
+  const {Document, Packer, Paragraph, TextRun, HeadingLevel, Table, TableRow, TableCell, WidthType, ImageRun,
+         AlignmentType, ShadingType, Header, Footer, PageNumber, BorderStyle, Tab, TabStopType} = docx;
+  const SEV = SEV_HEX;
+  const run = (text, o = {}) => new TextRun({text: String(text ?? ''), ...o});
+  const p = (text, o = {}, po = {}) => new Paragraph({children: [run(text, o)], ...po});
+  // "1. text" lines become a hanging-indent list (wrapped lines align after the number); other lines stay plain paragraphs
+  const lines = (text, o = {}) => (text?.trim() ? text : '-').split('\n').map(l => {
+    const m = /^\s*(\d+\.)\s+(.*)$/.exec(l);
+    return m ? new Paragraph({tabStops: [{type: TabStopType.LEFT, position: 400}], indent: {left: 400, hanging: 400}, spacing: {after: 60},
+        children: [run(m[1], o), new TextRun({...o, children: [new Tab(), m[2]]})]})
+      : p(l, o, {spacing: {after: 60}});
+  });
+  const cell = (children, w, fill) => new TableCell({
+    children: [].concat(children), width: {size: w, type: WidthType.PERCENTAGE},
+    shading: fill ? {type: ShadingType.CLEAR, color: 'auto', fill} : undefined,
+    margins: {top: 80, bottom: 80, left: 120, right: 120},
+  });
+  const table = rows => new Table({width: {size: 100, type: WidthType.PERCENTAGE}, rows});
+  const kv = (k, v, fill, o = {}) => new TableRow({children: [cell(p(k, {bold: true}), 28, 'E7E6E6'), cell(lines(v, o), 72, fill)]});
+
+  async function image(src) {   // fits the page width (~16 cm) and at most ~21 cm tall
+    const img = new Image(); img.src = src; await img.decode();
+    let width = Math.min(img.naturalWidth, 600), height = Math.round(img.naturalHeight * width / img.naturalWidth);
+    if (height > 800) { width = Math.round(width * 800 / height); height = 800; }
+    const data = new Uint8Array(await (await fetch(src)).arrayBuffer());
+    return new Paragraph({children: [new ImageRun({data, transformation: {width, height}})], spacing: {before: 120, after: 120}});
+  }
+
+  const F = exportFindings(), t = T(), sevName = s => s ? t.sevNames[s] : '-';
+  const h2 = text => new Paragraph({heading: HeadingLevel.HEADING_2, text});
+  const head = cols => new TableRow({tableHeader: true, children: cols.map(([x, w]) => cell(p(x, {bold: true, color: 'FFFFFF'}), w, '1F2937'))});
+  const inc = report.include, cols = inc.status ? [13, 40, 16, 12, 19] : [15, 50, 18, 17];
+  const summary = table([
+    head([t.bugId, t.vuln, t.sev, t.cvss, t.status].slice(0, cols.length).map((x, i) => [x, cols[i]])),
+    ...F.map(f => { const s = severity(f.cvssScore); return new TableRow({children: [
+      cell(p(f.bugId), cols[0]), cell(p(f.name), cols[1]),
+      cell(p(sevName(s), {bold: true, color: s ? ink(s) : '000000'}), cols[2], SEV[s]), cell(p(f.cvssScore || '-'), cols[3]),
+      ...(inc.status ? [cell(p(t.statuses[f.status] || '-'), cols[4])] : [])]}); }),
+  ]);
+
+  // optional front sections (toggled per report in the Export panel)
+  const front = [];
+  if (inc.summary) {
+    const c = sevCounts(F), label = s => s === 'None' ? t.info : t.sevNames[s];
+    const list = xs => xs.length > 1 ? `${xs.slice(0, -1).join(', ')} ${t.and} ${xs.at(-1)}` : xs[0] || '';
+    const parts = list(SEV_ROWS.filter(s => c[s]).map(s => `${c[s]} ${label(s)}`));
+    const st = inc.status ? list(Object.keys(t.statuses).map(k => [k, F.filter(f => f.status === k).length]).filter(([, n]) => n).map(([k, n]) => `${n} ${t.statuses[k]}`)) : '';
+    const chart = await severityChart(c, t);
+    front.push(
+      new Paragraph({heading: HeadingLevel.HEADING_1, pageBreakBefore: true, text: t.execTitle}),
+      p(t.exec(report.client, testPeriod(), F.length, parts, st), {}, {spacing: {after: 240}}),
+      table([
+        head([[t.sev, 60], [t.count, 40]]),
+        ...SEV_ROWS.map(s => new TableRow({children: [cell(p(label(s), {bold: true, color: ink(s)}), 60, SEV[s]), cell(p(String(c[s]), {bold: true}), 40)]})),
+        new TableRow({children: [cell(p('Total', {bold: true}), 60, 'E7E6E6'), cell(p(String(F.length), {bold: true}), 40, 'E7E6E6')]}),
+      ]),
+      new Paragraph({children: [new ImageRun({data: chart.data, transformation: {width: chart.width, height: chart.height}})], spacing: {before: 240}}),
+    );
+  }
+  const scopeRows = [[t.scopeL, report.scope, {font: 'Consolas', size: 18}], [t.period, testPeriod()], [t.method, report.methodology], [t.tools, report.tools]]
+    .filter(([, v]) => v && v.trim());
+  if (inc.scope && scopeRows.length) {
+    front.push(
+      new Paragraph({heading: HeadingLevel.HEADING_1, pageBreakBefore: true, text: t.scopeTitle}),
+      table(scopeRows.map(([k, v, o]) => kv(k, v, null, o || {}))),
+    );
+  }
+
+  const body = [];
+  for (const f of F) {
+    const s = severity(f.cvssScore);
+    body.push(
+      new Paragraph({heading: HeadingLevel.HEADING_1, pageBreakBefore: true, children: [run(`${f.bugId ? f.bugId + ' — ' : ''}${f.name || t.untitled}`)]}),
+      table([
+        kv(t.bugId, f.bugId),
+        kv(t.sev, sevName(s), SEV[s], s ? {bold: true, color: ink(s)} : {}),
+        kv(t.score, f.cvssScore && `${f.cvssScore} (CVSS ${verOf(f)})`),
+        kv(t.vector, f.cvssVector, null, {font: 'Consolas', size: 18}),
+        kv(t.target, f.target, null, {font: 'Consolas', size: 18}),
+        ...(f.owasp ? [kv(t.owasp, f.owasp)] : []),
+        ...(inc.status ? [kv(t.status, t.statuses[f.status] || '-')] : []),
+      ]),
+      h2(t.desc), ...lines(f.desc),
+      h2(t.impact), ...lines(f.impact),
+      h2(t.poc),
+    );
+    // each step followed by the screenshots placed under it
+    if (!f.poc.trim() && !f.images.length) body.push(...lines(''));
+    for (const b of pocBlocks(f.poc, f.images)) {
+      if (b.text.trim()) body.push(...lines(b.text, {font: 'Consolas', size: 18}));
+      for (const im of b.images) body.push(await image(im.src));
+    }
+    body.push(h2(t.rec), ...lines(f.rec), h2(t.refs), ...lines(f.refs));
+  }
+
+  const doc = new Document({
+    creator: report.tester || 'report-maker', title: report.title,
+    styles: {default: {document: {run: {font: 'Calibri', size: 22}}}},
+    sections: [{
+      headers: {default: new Header({children: [p(t.conf, {size: 16, color: '7F7F7F', bold: true}, {alignment: AlignmentType.RIGHT})]})},
+      footers: {default: new Footer({children: [new Paragraph({alignment: AlignmentType.CENTER, children: [
+        new TextRun({size: 16, color: '7F7F7F', children: [`${report.title}  |  ${t.page} `, PageNumber.CURRENT, ` ${t.of} `, PageNumber.TOTAL_PAGES]})]})]})},
+      children: [
+        p('', {}, {spacing: {before: 3600}}),
+        p(report.title, {bold: true, size: 56}, {border: {bottom: {style: BorderStyle.SINGLE, size: 12, color: '1D7A4C', space: 8}}}),
+        p(report.client, {size: 32, color: '404040'}, {spacing: {before: 240}}),
+        p(`${t.by}: ${report.tester || '-'}`, {size: 24}, {spacing: {before: 480}}),
+        p(`${t.date}: ${fmtDate(report.date)}`, {size: 24}),
+        ...front,
+        new Paragraph({heading: HeadingLevel.HEADING_1, pageBreakBefore: true, text: t.summary}),
+        summary,
+        ...body,
+      ],
+    }],
+  });
+  return Packer.toBlob(doc);
+}
+
+$('#exportDocx').onclick = () => {
+  const tpl = allWordTpls().find(t => t.name === report.wordTpl);
+  if (!tpl && typeof docx === 'undefined') return status('docx library failed to load (offline?)', true);
+  saveFlow(() => saveTarget(fileName('docx'), 'Word document', DOCX_MIME, '.docx'), () => tpl ? exportWordTemplate(tpl) : exportDocx());
+};
+
+render();
+// load the saved report, templates and Word templates, then ask the browser not to evict them when disk space runs low
+const ready = (async () => {
+  const [pl, l, w, active] = await Promise.all([restore(PKEY), restore(LIB), restore(WT), restore(AKEY)]);
+  lastSave = await idb.get(LAST_SAVE).catch(() => null) || null;   // a file handle: IndexedDB only, it cannot be JSON
+  if (Array.isArray(l)) lib = l;
+  if (Array.isArray(w)) userTpls = w;
+  projects = Array.isArray(pl) ? pl : [];
+  let r;
+  if (projects.length) r = await restore(pkey(projects.some(p => p.id === active) ? active : projects[0].id));
+  else r = await restore(KEY);              // older versions kept a single report under rm.report
+  report = normalize(r || newReport());
+  if (!projects.length) { await saveNow(); await unstore(KEY); }
+  cur = 0; render(); showUsage();
+  navigator.storage?.persist?.().catch(() => {});
+})();
+
+// open index.html#selftest to check the CVSS maths and tidy rules
+if (location.hash === '#selftest') {
+  const eq = (a, b, m) => { if (a !== b) throw new Error(`${m}: got ${JSON.stringify(a)}, want ${JSON.stringify(b)}`); };
+  try {
+    [['AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H', 9.8], ['AV:N/AC:L/PR:N/UI:R/S:C/C:L/I:L/A:N', 6.1], ['AV:N/AC:L/PR:L/UI:N/S:U/C:H/I:N/A:N', 6.5],
+     ['AV:N/AC:L/PR:N/UI:N/S:C/C:H/I:H/A:H', 10], ['AV:N/AC:L/PR:H/UI:N/S:C/C:H/I:H/A:H', 9.1], ['AV:L/AC:L/PR:L/UI:N/S:C/C:H/I:H/A:H', 8.8],
+     ['AV:N/AC:L/PR:L/UI:R/S:C/C:L/I:L/A:N', 5.4], ['AV:N/AC:H/PR:N/UI:N/S:U/C:L/I:N/A:N', 3.7], ['AV:P/AC:H/PR:H/UI:R/S:U/C:N/I:N/A:N', 0]]
+      .forEach(([v, s]) => eq(cvssScore(parseVector('CVSS:3.1/' + v)), s, v));
+    eq(parseVector('CVSS:3.1/AV:N'), null, 'partial vector');
+    const b4 = 'CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/VC:H/VI:H/VA:H/';
+    eq(scoreOf('4.0', b4 + 'SC:N/SI:N/SA:N'), 9.3, 'v4 9.3');
+    eq(scoreOf('4.0', b4 + 'SC:H/SI:H/SA:H'), 10, 'v4 10');
+    eq(scoreOf('4.0', 'CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/VC:N/VI:N/VA:N/SC:N/SI:N/SA:N'), 0, 'v4 no impact');
+    eq(scoreOf('4.0', 'CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H'), null, 'v4 rejects 3.1');
+    eq(scoreOf('3.1', b4 + 'SC:N/SI:N/SA:N'), null, '3.1 rejects v4');
+    eq(CV['4.0'].build({...CV['4.0'].parse(b4 + 'SC:N/SI:N/SA:N/E:P'), AV: 'L'}, b4 + 'SC:N/SI:N/SA:N/E:P'),
+       'CVSS:4.0/AV:L/AC:L/AT:N/PR:N/UI:N/VC:H/VI:H/VA:H/SC:N/SI:N/SA:N/E:P', 'v4 build keeps E');
+    TEMPLATES.forEach(t => { if (!parseVector(t.cvssVector) || !CV['4.0'].parse(t.cvss4Vector)) throw new Error('bad template vector: ' + t.name); });
+    TEMPLATES.forEach(t => { if (!t.id?.desc || !t.id.impact || !t.id.rec || !/owasp\.org\/Top10\/2025\//.test(t.refs)) throw new Error('template lang/owasp: ' + t.name); });
+    eq(Object.keys(L.id).join(), Object.keys(L.en).join(), 'label keys match');
+    eq(JSON.stringify(L.id.sevNames) + L.id.info, JSON.stringify(L.en.sevNames) + 'Informational', 'severities are English in every language');
+    eq(L.en.sevNames.None + '|' + sevLabel('None') + '|' + sevLabel('High'), 'Informational|Informational|High', 'below Low = Informational');
+    const of = {owasp: ' A05:2025 – Injection \n\nA02:2025 – Security Misconfiguration'};
+    eq(owaspOf(of).join('|'), 'A05:2025 – Injection|A02:2025 – Security Misconfiguration', 'several OWASP categories');
+    setOwasp(of, [...owaspOf(of), 'A05:2025 – Injection', 'API1:2023 – BOLA']);
+    eq(of.owasp, 'A05:2025 – Injection\nA02:2025 – Security Misconfiguration\nAPI1:2023 – BOLA', 'no duplicate categories');
+    eq(bySeverity([{n: 'a', cvssScore: '5.0'}, {n: 'info', cvssScore: ''}, {n: 'crit', cvssScore: '9.8'}, {n: 'b', cvssScore: '5.0'}, {n: 'zero', cvssScore: '0.0'}])
+      .map(f => f.n).join(), 'crit,a,b,zero,info', 'sort by severity');
+    const n0 = normalize({title: 'old', findings: [{name: 'x'}]});
+    eq(`${n0.findings[0].status}|${n0.include.summary}|${n0.include.status}|${typeof n0.id}|${n0.scope}`, 'open|true|false|string|', 'normalize old report');
+    eq(JSON.stringify(sevCounts([{cvssScore: '9.1'}, {cvssScore: '0.0'}, {cvssScore: ''}, {cvssScore: '4'}])), '{"Critical":1,"High":0,"Medium":1,"Low":0,"None":2}', 'severity counts');
+    eq(L.id.exec('PT X', '1 Desember 2026 – 5 Desember 2026', 3, '1 Kritis dan 2 Rendah', ''),
+      'Pengujian penetrasi telah dilakukan terhadap PT X pada periode 1 Desember 2026 – 5 Desember 2026. Total ditemukan 3 temuan, yaitu 1 Kritis dan 2 Rendah.', 'exec text id');
+    {
+      const keep = report, sq = TEMPLATES.find(t => t.name === 'SQL Injection');
+      report = normalize({lang: 'en', findings: [{name: sq.name, desc: sq.desc, impact: sq.impact, rec: sq.rec}, {name: 'Own finding', desc: 'my text'}]});
+      let r = switchTemplateLang('id');
+      eq(`${r.swapped}/${r.kept}|${report.findings[0].desc === sq.id.desc}|${report.findings[0].rec === sq.id.rec}|${report.findings[1].desc}`, '3/0|true|true|my text', 'template text en -> id');
+      report.findings[0].impact = 'Dampak yang sudah saya ubah';
+      r = switchTemplateLang('en');
+      eq(`${r.swapped}/${r.kept}|${report.findings[0].desc === sq.desc}|${report.findings[0].impact}`, '2/1|true|Dampak yang sudah saya ubah', 'edited field kept on id -> en');
+      eq(sq.rec.split('\n').every(l => /^\d+\. /.test(l)), true, 'template recommendations are numbered');
+      report.findings[0].rec = sq.rec.split('\n').map(l => l.replace(/^\d+\. /, '')).join('\n');   // inserted by an older version
+      switchTemplateLang('id'); eq(report.findings[0].rec, sq.id.rec, 'old un-numbered template text still switches');
+      report = keep;
+    }
+    const keepR = report;
+    report = {...newReport(), idPrefix: 'PT', findings: [{...blank(), name: 'mid', cvssScore: '5.0'}, {...blank(), name: 'crit', cvssScore: '9.8'}, {...blank(), name: 'info'}]};
+    eq(exportFindings().map(f => `${f.bugId}:${f.name}`).join(), 'PT-01:crit,PT-02:mid,PT-03:info', 'auto bug ids');
+    report.idPrefix = 'VULN - '; eq(bugIds().get(report.findings[1]), 'VULN-01', 'prefix trailing dash');
+    report.idPrefix = ''; report.findings[0].bugId = 'X-7'; eq(exportFindings().map(f => f.bugId).join(), ',X-7,', 'manual ids without prefix');
+    report.idPrefix = 'PT'; report.findings = Array.from({length: 120}, () => blank()); eq(bugIds().get(report.findings[119]), 'PT-120', '3-digit ids');
+    eq(bugIds().get(report.findings[0]), 'PT-001', 'padding grows with count');
+    report = keepR;
+    TEMPLATES.forEach(t => { if (!OWASP_2025.includes(owaspFromRefs(t.refs))) throw new Error('owasp category: ' + t.name); });
+    eq(owaspFromRefs('https://owasp.org/Top10/2025/A10_2025-Mishandling_of_Exceptional_Conditions/'), 'A10:2025 – Mishandling of Exceptional Conditions', 'owasp A10');
+    eq(mdSteps('1. send\nGET / HTTP/1.1\nHost: x\n\n2. see'), '1. send\n   ```\n   GET / HTTP/1.1\n   Host: x\n   ```\n2. see', 'md steps');
+    const mdf = {...blank(), name: 'SQLi', target: 'https://x.test/a', cvssScore: '9.8', cvssVector: 'CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H', desc: 'd', poc: '1. a', impact: 'i', images: ['x']};
+    const keepL = report.lang; report.lang = 'en';
+    const bc = toMarkdown(mdf, 'bugcrowd');
+    if (!bc.startsWith('# SQLi\n') || !bc.includes('**Suggested priority:** P1 (Critical) — CVSS 3.1 9.8') || !bc.includes('## Steps to Reproduce\n1. a') || !bc.includes('Attach the 1 screenshot')) throw new Error('md bugcrowd:\n' + bc);
+    report.lang = 'id';
+    if (!toMarkdown(mdf, 'redstorm').includes('## Langkah Reproduksi') || !toMarkdown(mdf, 'hackerone').includes('## Steps To Reproduce')) throw new Error('md redstorm/h1 lang');
+    report.lang = keepL;
+    const keep = report.lang; report.lang = 'id';
+    eq(filled({...blank(), desc: '{{client}}'}).desc, report.client || 'klien', 'id client fallback');
+    eq(fmtDate('2026-12-02'), '2 Desember 2026', 'id date'); report.lang = keep;
+    eq(JSON.stringify(pocEnter('1. a', 4, 4)), JSON.stringify({text: '1. a\n2. ', caret: 8}), 'poc next');
+    eq(pocEnter('1. a\n2. b', 4, 4).text, '1. a\n2. \n3. b', 'poc insert renumbers');
+    eq(JSON.stringify(pocEnter('1. a\n2. ', 8, 8)), JSON.stringify({text: '1. a\n', caret: 5}), 'poc empty step ends list');
+    eq(pocEnter('1. send\nGET / HTTP/1.1', 22, 22).text, '1. send\nGET / HTTP/1.1\n2. ', 'poc after request');
+    eq(renumber('1. a\n3. c\n4. d'), '1. a\n2. c\n3. d', 'renumber after a deleted step');
+    eq(renumber('1. send\nHost: 10.0.0.1\n5. see'), '1. send\nHost: 10.0.0.1\n2. see', 'IPs are not steps');
+    eq(JSON.stringify(pocBackspace('1. a\n2. \n3. c', 8)), JSON.stringify({text: '1. a\n\n2. c', caret: 5}), 'backspace removes empty number');
+    eq(JSON.stringify(pocBackspace('1. a\n2. b\n3. c', 8)), JSON.stringify({text: '1. a\nb\n2. c', caret: 5}), 'backspace un-numbers a step, text stays');
+    eq(pocBackspace('1. ab', 5), null, 'normal backspace inside text');
+    const pb = pocBlocks('Intro\n1. open\nGET /\n2. send\n3. see', [{src: 'a', step: 2}, {src: 'b', step: 0}, {src: 'c', step: 9}, {src: 'd', step: 1}]);
+    eq(pb.map(b => `${b.step}:${b.text.replace(/\n/g, '|')}:${b.images.map(i => i.src).join('')}`).join(' / '),
+      '0:Intro: / 1:1. open|GET /:d / 2:2. send:a / 3:3. see:bc', 'poc blocks place screenshots under their step');
+    eq(JSON.stringify(normImages(['data:image/png;base64,x', {src: 'data:image/png;base64,y', step: '2'}, {src: 'javascript:x'}])),
+      '[{"src":"data:image/png;base64,x","step":0},{"src":"data:image/png;base64,y","step":2}]', 'normalize screenshots');
+    const page = '<w:sectPr><w:pgSz w:h="15840" w:w="12240"/><w:pgMar w:bottom="1440" w:top="1440" w:left="1440" w:right="1440"/></w:sectPr>';
+    const cellTbl = c => `<w:tbl><w:tblGrid><w:gridCol w:w="2730"/><w:gridCol w:w="6630"/></w:tblGrid><w:tr><w:tc><w:tcPr></w:tcPr><w:p>POC</w:p></w:tc>${c}</w:tr></w:tbl>`;
+    eq(imageWidthCm(cellTbl('<w:tc><w:tcPr><w:tcMar><w:left w:w="100.0" w:type="dxa"/><w:right w:w="100.0" w:type="dxa"/></w:tcMar></w:tcPr><w:p>+++IMAGE poc($img)+++</w:p></w:tc>') + page).toFixed(2), '11.34', 'image width = CEH grid column minus cell margins');
+    eq(imageWidthCm(cellTbl('<w:tc><w:tcPr><w:tcW w:w="5000" w:type="dxa"/></w:tcPr><w:p>+++IMAGE poc($img)+++</w:p></w:tc>') + page).toFixed(2), ((5000 - 216) / 567).toFixed(2), 'image width from tcW');
+    eq(imageWidthCm('<w:p>+++IMAGE poc($img)+++</w:p>' + page).toFixed(2), '16.51', 'image outside a table = page text width');
+    eq(tidy("the hacker can't get access to the db"), 'The attacker cannot obtain access to the database.', 'tidy words');
+    eq(tidy('see .env and /api/config file'), 'See .env and /api/config file.', 'tidy paths');
+    eq(tidy('https://x.com/a is basically very vulnerable'), 'https://x.com/a is very vulnerable.', 'tidy url');
+    eq(tidy('server returns 200 OK on the login app'), 'Server returns 200 OK on the login application.', 'tidy keeps OK');
+    eq(tidy('use a WAF, e.g. the vendor one'), 'Use a WAF, e.g. the vendor one.', 'tidy e.g.');
+    eq(tidy('- disable it'), '- Disable it', 'tidy list');
+    eq(filled({...blank(), target: 'a\nb', desc: 'on {{target}}'}).desc, 'on a, b', 'placeholder');
+    status('✓ selftest passed'); document.title = 'SELFTEST PASS';
+  } catch (e) { status('selftest: ' + e.message, true); document.title = 'SELFTEST FAIL ' + e.message; }
+}
+</script>
+</body>
+</html>

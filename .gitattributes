@@ -1,0 +1,4 @@
+# Normalise line endings in text files; keep binary files untouched
+* text=auto
+*.docx binary
+*.png binary
