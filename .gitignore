@@ -19,6 +19,7 @@
 *.pdf
 reports/
 exports/
+backup/
 
 # ---------------------------------------------------------------------------
 # Private Word templates (course or company formats). See README:

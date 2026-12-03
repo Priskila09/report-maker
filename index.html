@@ -1375,12 +1375,19 @@ async function exportDocx() {
   const table = rows => new Table({width: {size: 100, type: WidthType.PERCENTAGE}, rows});
   const kv = (k, v, fill, o = {}) => new TableRow({children: [cell(p(k, {bold: true}), 28, 'E7E6E6'), cell(lines(v, o), 72, fill)]});
 
-  async function image(src) {   // fits the page width (~16 cm) and at most ~21 cm tall
+  async function image(src) {   // fits the page width (~16 cm) and at most ~21 cm tall; framed in a thin black border and centred
     const img = new Image(); img.src = src; await img.decode();
     let width = Math.min(img.naturalWidth, 600), height = Math.round(img.naturalHeight * width / img.naturalWidth);
     if (height > 800) { width = Math.round(width * 800 / height); height = 800; }
     const data = new Uint8Array(await (await fetch(src)).arrayBuffer());
-    return new Paragraph({children: [new ImageRun({data, transformation: {width, height}})], spacing: {before: 120, after: 120}});
+    const pic = new Paragraph({alignment: AlignmentType.CENTER, children: [new ImageRun({data, transformation: {width, height}})], spacing: {before: 60, after: 60}});
+    const edge = {style: BorderStyle.SINGLE, size: 6, color: '000000'};   // ~0.75pt black frame
+    return new Table({                 // 1x1 table == the border; px→twip is *15, +120 for the two cell margins
+      alignment: AlignmentType.CENTER,
+      width: {size: width * 15 + 120, type: WidthType.DXA},
+      borders: {top: edge, bottom: edge, left: edge, right: edge, insideHorizontal: edge, insideVertical: edge},
+      rows: [new TableRow({children: [new TableCell({margins: {top: 60, bottom: 60, left: 60, right: 60}, children: [pic]})]})],
+    });
   }
 
   const F = exportFindings(), t = T(), sevName = s => s ? t.sevNames[s] : '-';
