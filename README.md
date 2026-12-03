@@ -9,7 +9,7 @@ A local, single-page tool for writing penetration test and bug bounty reports an
 ## Features
 
 - **Findings editor**: Bug ID, vulnerability name, affected target/parameter, description, impact, proof of concept, recommendation, references, OWASP Top 10 categories and retest status.
-- **CVSS 3.1 and 4.0 calculators**: click the metrics or paste a vector; the score and severity are computed live. CVSS 4.0 uses the official FIRST calculator. The metric panel folds away once you are done.
+- **CVSS 3.1 and 4.0 calculators**: click the metrics or paste a vector; the score and severity are computed live. CVSS 4.0 uses the official FIRST calculator and carries its full metric set — Base, Supplemental, Environmental and Threat — with the calculator's own value labels and hover descriptions; the optional groups fold behind a toggle, and the whole metric panel folds away once you are done.
 - **23 built-in vulnerability templates** (XSS, SQLi, IDOR, SSRF, CSRF, XXE, file upload, clickjacking, weak TLS, ...) in **English and Bahasa Indonesia**, with CVSS 3.1 + 4.0 vectors, numbered recommendations and OWASP Top 10:2025 references. Save your own findings as templates too.
 - **Proof of concept that writes itself in order**: numbered steps (Enter adds the next step, Word-style renumbering), screenshots by paste/drag/browse, each screenshot placed under a chosen step and reorderable.
 - **Word export**
@@ -119,7 +119,8 @@ templates.js                built-in vulnerability templates (EN + ID)
 word-templates.js           built-in Word templates (base64), generated
 sample-template.docx        example Word template with placeholders
 cvss40.js                   FIRST CVSS v4.0 calculator (third-party, BSD-2-Clause)
-cvss40.LICENSE.txt          its licence
+cvss_config.js              FIRST CVSS v4.0 metric labels + tooltips (third-party, BSD-2-Clause)
+cvss40.LICENSE.txt          their licence
 tools/build_sample_template.py   rebuilds sample-template.docx and word-templates.js
 docs/screenshot.png         README image (fictional data)
 ```
@@ -132,11 +133,11 @@ Built-in vulnerability templates live in `templates.js`: English fields, an `id`
 |---|---|---|
 | [docx](https://github.com/dolanmiu/docx) 8.5.0 | Builds the Default Word layout | MIT |
 | [docx-templates](https://github.com/guigrpa/docx-templates) 4.15.0 | Fills custom Word templates | MIT |
-| [FIRST CVSS v4.0 calculator](https://github.com/RedHatProductSecurity/cvss-v4-calculator) | CVSS 4.0 scoring (`cvss40.js`) | BSD-2-Clause |
+| [FIRST CVSS v4.0 calculator](https://github.com/RedHatProductSecurity/cvss-v4-calculator) | CVSS 4.0 scoring (`cvss40.js`) and metric labels + tooltips (`cvss_config.js`) | BSD-2-Clause |
 | [IBM Plex Sans / Mono](https://github.com/IBM/plex) via Google Fonts | Interface fonts | SIL Open Font License 1.1 |
 
 OWASP Top 10 and CWE names are used as references to [owasp.org](https://owasp.org/Top10/2025/) and [cwe.mitre.org](https://cwe.mitre.org/).
 
 ## License
 
-[MIT](LICENSE). `cvss40.js` keeps its own BSD-2-Clause licence.
+[MIT](LICENSE). `cvss40.js` and `cvss_config.js` keep their own BSD-2-Clause licence.

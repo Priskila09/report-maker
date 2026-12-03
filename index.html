@@ -15,6 +15,7 @@
   window.dispatchEvent(new Event('docx-templates-ready'));
 </script>
 <script src="cvss40.js"></script>
+<script src="cvss_config.js"></script>
 <script src="templates.js"></script>
 <script src="word-templates.js"></script>
 <!-- optional, git-ignored: your private Word templates (see README). A missing file is fine. -->
@@ -152,6 +153,20 @@ code{font:12px var(--mono);color:var(--cyan)}
 .chips input{position:absolute;opacity:0;width:1px;height:1px;pointer-events:none}
 .chips label:has(input:checked){border-color:var(--green);color:var(--green);background:var(--green-soft);font-weight:700}
 .chips label:has(input:focus-visible){outline:2px solid var(--green);outline-offset:2px}
+/* hover tooltip on a metric value or metric name, verbatim from the official CVSS 4.0 calculator (CSS only) */
+#cvss [data-tip]{position:relative}
+#cvss legend[data-tip]{cursor:help;text-decoration:underline dotted var(--line-hi);text-underline-offset:3px}
+#cvss [data-tip]:hover::after{content:attr(data-tip);position:absolute;bottom:calc(100% + 9px);left:0;z-index:30;
+  width:max-content;max-width:320px;padding:8px 10px;border:1px solid var(--line-hi);border-radius:6px;
+  background:var(--panel);color:var(--text);font:400 12px/1.45 var(--sans);white-space:normal;text-align:left;text-transform:none;letter-spacing:0;
+  box-shadow:0 6px 20px rgba(0,0,0,.4);pointer-events:none}
+#cvss [data-tip]:hover::before{content:'';position:absolute;bottom:calc(100% + 3px);left:14px;z-index:30;
+  border:6px solid transparent;border-top-color:var(--line-hi);pointer-events:none}
+/* 4.0 optional metrics (Supplemental / Environmental / Threat), grouped like the official calculator */
+#cvss .opt-toggle{grid-column:1/-1;margin-top:4px}
+#cvssOpt{grid-column:1/-1;margin-top:4px}
+.opt-h{grid-column:1/-1;margin:14px 0 2px;font:600 12px var(--mono);text-transform:uppercase;letter-spacing:.12em;color:var(--green)}
+.opt-sub{grid-column:1/-1;margin:8px 0 0;font:600 11px var(--mono);text-transform:uppercase;letter-spacing:.1em;color:var(--muted)}
 @media (max-width:560px){.metrics .spacer{display:none}}
 
 /* finding list */
@@ -520,19 +535,35 @@ function cvssScore(o) {
 }
 const toVector = o => 'CVSS:3.1/' + Object.keys(CVSS).map(k => `${k}:${o[k]}`).join('/');
 
-const NLH = {N: ['None'], L: ['Low'], H: ['High']};
-const CVSS4 = {
-  AV: ['Attack Vector', CVSS.AV[1]], AC: ['Attack Complexity', CVSS.AC[1]],
-  AT: ['Attack Requirements', {N: ['None'], P: ['Present']}], PR: ['Privileges Required', NLH],
-  UI: ['User Interaction', {N: ['None'], P: ['Passive'], A: ['Active']}],
-  VC: ['Vulnerable system · Confidentiality', NLH], VI: ['Vulnerable system · Integrity', NLH], VA: ['Vulnerable system · Availability', NLH],
-  SC: ['Subsequent system · Confidentiality', NLH], SI: ['Subsequent system · Integrity', NLH], SA: ['Subsequent system · Availability', NLH],
-};
+// CVSS 4.0 metric model (labels + every tooltip) is built from the official FIRST calculator
+// config (cvss_config.js, BSD-2-Clause) so it matches first.org/cvss/calculator/4.0 verbatim.
+// CVSS4[code] = [name, {value: [label]}, metricTooltip]; CVSS4_TIPS[code][value] = valueTooltip.
+const CVSS4 = {}, CVSS4_TIPS = {}, CVSS4_GROUPS = [];
+(() => {
+  const strip = s => s.replace(/\s*\([^)]*\)\s*$/, '').trim();   // "Attack Vector (AV)" -> "Attack Vector"
+  for (const [group, {metric_groups}] of Object.entries(cvssConfig)) {
+    const subs = [];
+    for (const [sub, mlist] of Object.entries(metric_groups)) {
+      const ks = [];
+      for (const [mName, m] of Object.entries(mlist)) {
+        const vals = {}, tips = {};
+        for (const [label, opt] of Object.entries(m.options)) {
+          if (!opt || opt.value === undefined) continue;        // skip the UI spacer option ("": {})
+          vals[opt.value] = [strip(label) || opt.value]; tips[opt.value] = opt.tooltip || '';
+        }
+        CVSS4[m.short] = [strip(mName), vals, m.tooltip || '']; CVSS4_TIPS[m.short] = tips; ks.push(m.short);
+      }
+      subs.push({sub, ks});
+    }
+    CVSS4_GROUPS.push({group, subs});
+  }
+})();
+const BASE4 = CVSS4_GROUPS.find(g => g.group === 'Base Metrics').subs.flatMap(s => s.ks);
 const is4 = v => /^CVSS:4\.0\//.test((v || '').trim());
 const CV = {
   '3.1': {metrics: CVSS, parse: parseVector, build: o => toVector(o)},
   '4.0': {
-    metrics: CVSS4, order: ['AV', 'AC', 'AT', 'PR', 'UI', null, 'VC', 'SC', 'VI', 'SI', 'VA', 'SA'],
+    metrics: CVSS4, groups: CVSS4_GROUPS, required: BASE4,   // optional (non-Base) metrics default to X (Not Defined)
     parse: v => { if (!is4(v)) return null; try { return new Vector(v.trim()).metrics; } catch { return null; } },
     // keeps any threat/environmental metrics already in a pasted vector
     build: (o, old) => { const vec = CV['4.0'].parse(old) ? new Vector(old.trim()) : new Vector(); for (const k in o) vec.updateMetric(k, o[k]); return vec.raw; },
@@ -761,8 +792,8 @@ function renderSev() {
 }
 
 // CVSS metrics can be folded away once scored; vector + score stay visible. The choice is remembered (per browser).
-let cvssOpen = true;
-try { cvssOpen = localStorage.getItem('rm.cvssOpen') !== '0'; } catch {}
+let cvssOpen = true, optOpen = false;   // optOpen: the 4.0 Threat/Environmental/Supplemental section
+try { cvssOpen = localStorage.getItem('rm.cvssOpen') !== '0'; optOpen = localStorage.getItem('rm.cvssOpt') === '1'; } catch {}
 function renderFold() {
   const f = report.findings[cur], btn = $('#cvssFold');
   btn.textContent = (cvssOpen ? '− ' : '+ ') + 'cvss';
@@ -828,11 +859,24 @@ function updateTplButtons() { const v = $('#tpl').value; $('#insTpl').disabled =
 
 // cvss chips <-> vector field
 function renderCvss() {
-  const ver = verOf(report.findings[cur]), {metrics, order = Object.keys(metrics)} = CV[ver];
+  const ver = verOf(report.findings[cur]), {metrics, groups, order = Object.keys(metrics)} = CV[ver];
   document.querySelectorAll('[name=cvver]').forEach(r => r.checked = r.value === ver);
-  $('#cvss').innerHTML = order.map(k => !k ? '<div class="spacer"></div>' :
-    `<fieldset><legend>${metrics[k][0]} (${k})</legend><div class="chips">${Object.entries(metrics[k][1]).map(([v, [label]]) =>
-      `<label title="${k}:${v}"><input type="radio" name="cv-${k}" value="${v}">${label}</label>`).join('')}</div></fieldset>`).join('');
+  const esc = s => String(s).replace(/"/g, '&quot;'), tip = s => s ? ` data-tip="${esc(s)}"` : '';
+  const chip = (k, v, label) => `<label${tip((CVSS4_TIPS[k] || {})[v]) || ` title="${k}:${v}"`}>`
+    + `<input type="radio" name="cv-${k}" value="${v}">${label}</label>`;
+  const field = k => `<fieldset><legend${tip(metrics[k][2]) || ` title="${k}"`}>${metrics[k][0]} (${k})</legend>`
+    + `<div class="chips">${Object.entries(metrics[k][1]).map(([v, [label]]) => chip(k, v, label)).join('')}</div></fieldset>`;
+  let html;
+  if (groups) {   // CVSS 4.0 — rendered like the official calculator: Base visible, the rest behind a toggle
+    const sect = g => g.subs.map(s => (s.sub ? `<h5 class="opt-sub">${s.sub}</h5>` : '') + s.ks.map(field).join('')).join('');
+    const base = groups.find(g => g.group === 'Base Metrics'), opt = groups.filter(g => g !== base);
+    html = sect(base)
+      + `<div class="opt-toggle"><button type="button" class="fold" id="cvssOptBtn" aria-expanded="${optOpen}" aria-controls="cvssOpt">`
+      + `${optOpen ? '−' : '+'} Supplemental, Environmental &amp; Threat metrics</button></div>`
+      + `<div id="cvssOpt" class="metrics${optOpen ? '' : ' hidden'}">`
+      + opt.map(g => `<h4 class="opt-h">${g.group}</h4>` + sect(g)).join('') + '</div>';
+  } else html = order.map(k => !k ? '<div class="spacer"></div>' : field(k)).join('');
+  $('#cvss').innerHTML = html;
   $('[data-f=cvssVector]').placeholder = ver === '4.0'
     ? 'CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/VC:H/VI:N/VA:N/SC:N/SI:N/SA:N' : 'CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:N/A:N';
   syncChips();
@@ -890,12 +934,22 @@ document.addEventListener('input', e => {
 });
 
 $('#cvss').addEventListener('change', () => {
-  const f = report.findings[cur], ver = verOf(f), keys = Object.keys(CV[ver].metrics);
-  const o = Object.fromEntries(keys.map(k => [k, document.querySelector(`[name=cv-${k}]:checked`)?.value]));
-  if (Object.values(o).some(v => !v)) return status(`pick all ${keys.length} metrics to get a score`);
+  const f = report.findings[cur], ver = verOf(f), {metrics, required = Object.keys(metrics)} = CV[ver];
+  // optional metrics (not in `required`) default to X (Not Defined); only `required` must be picked
+  const o = Object.fromEntries(Object.keys(metrics).map(k =>
+    [k, document.querySelector(`[name=cv-${k}]:checked`)?.value || (required.includes(k) ? undefined : 'X')]));
+  if (required.some(k => !o[k])) return status(`pick all ${required.length} base metrics to get a score`);
   f.cvssVector = CV[ver].build(o, f.cvssVector); f.cvssScore = scoreOf(ver, f.cvssVector).toFixed(1);
   $('[data-f=cvssVector]').value = f.cvssVector; $('[data-f=cvssScore]').value = f.cvssScore;
   syncChips(); renderList(); renderSev(); save();
+});
+$('#cvss').addEventListener('click', e => {
+  if (!e.target.closest('#cvssOptBtn')) return;
+  optOpen = !optOpen;
+  try { localStorage.setItem('rm.cvssOpt', optOpen ? '1' : '0'); } catch {}
+  $('#cvssOpt').classList.toggle('hidden', !optOpen);
+  const btn = $('#cvssOptBtn'); btn.setAttribute('aria-expanded', optOpen);
+  btn.textContent = `${optOpen ? '−' : '+'} optional metrics (Threat · Environmental · Supplemental)`;
 });
 $('#cvVer').addEventListener('change', async e => {
   const f = report.findings[cur], ver = e.target.value;
@@ -1520,6 +1574,14 @@ if (location.hash === '#selftest') {
     eq(scoreOf('3.1', b4 + 'SC:N/SI:N/SA:N'), null, '3.1 rejects v4');
     eq(CV['4.0'].build({...CV['4.0'].parse(b4 + 'SC:N/SI:N/SA:N/E:P'), AV: 'L'}, b4 + 'SC:N/SI:N/SA:N/E:P'),
        'CVSS:4.0/AV:L/AC:L/AT:N/PR:N/UI:N/VC:H/VI:H/VA:H/SC:N/SI:N/SA:N/E:P', 'v4 build keeps E');
+    // optional (Threat/Environmental/Supplemental) metrics set to X are dropped from the vector string
+    const b11 = {AV: 'N', AC: 'L', AT: 'N', PR: 'N', UI: 'N', VC: 'H', VI: 'H', VA: 'H', SC: 'N', SI: 'N', SA: 'N'};
+    eq(CV['4.0'].build({...b11, E: 'X', CR: 'X', MAV: 'X', MSI: 'X', S: 'X', U: 'X'}, ''), b4 + 'SC:N/SI:N/SA:N', 'v4 X metrics omitted');
+    const full = b4 + 'SC:L/SI:L/SA:L/E:A/CR:H/IR:M/AR:L/MAV:L/MSI:S/S:P/AU:Y/R:I/V:C/RE:H/U:Red';
+    eq(CV['4.0'].build(CV['4.0'].parse(full), full), full, 'v4 full vector round-trips');
+    eq(scoreOf('4.0', b4 + 'SC:N/SI:N/SA:N/E:U') < 9.3, true, 'v4 Exploit Maturity Unreported lowers the score');
+    Object.entries(CVSS4).forEach(([k, [, vals]]) => Object.keys(vals).forEach(v => {
+      if (!CVSS4_TIPS[k] || !CVSS4_TIPS[k][v]) throw new Error('missing CVSS 4.0 tooltip: ' + k + ':' + v); }));
     TEMPLATES.forEach(t => { if (!parseVector(t.cvssVector) || !CV['4.0'].parse(t.cvss4Vector)) throw new Error('bad template vector: ' + t.name); });
     TEMPLATES.forEach(t => { if (!t.id?.desc || !t.id.impact || !t.id.rec || !/owasp\.org\/Top10\/2025\//.test(t.refs)) throw new Error('template lang/owasp: ' + t.name); });
     eq(Object.keys(L.id).join(), Object.keys(L.en).join(), 'label keys match');
