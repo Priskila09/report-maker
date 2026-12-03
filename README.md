@@ -1,6 +1,6 @@
 # Report Maker
 
-A local, single-page tool for writing penetration test and bug bounty reports and exporting them to Microsoft Word (`.docx`) or platform-ready Markdown. No server, no account, no build step: open `index.html` in Chrome or Edge.
+A local, single-page tool for writing penetration test and bug bounty reports and exporting them to Microsoft Word (`.docx`) or platform-ready Markdown easier. No server, no account, no build step: open `index.html` in Chrome or Edge.
 
 ![Report Maker editor](docs/screenshot.png)
 
