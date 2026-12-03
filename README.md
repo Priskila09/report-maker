@@ -10,7 +10,7 @@ A local, single-page tool for writing penetration test and bug bounty reports an
 
 - **Findings editor**: Bug ID, vulnerability name, affected target/parameter, description, impact, proof of concept, recommendation, references, OWASP Top 10 categories and retest status.
 - **CVSS 3.1 and 4.0 calculators**: click the metrics or paste a vector; the score and severity are computed live. CVSS 4.0 uses the official FIRST calculator. The metric panel folds away once you are done.
-- **18 built-in vulnerability templates** (XSS, SQLi, IDOR, SSRF, CSRF, XXE, file upload, weak TLS, ...) in **English and Bahasa Indonesia**, with CVSS 3.1 + 4.0 vectors, numbered recommendations and OWASP Top 10:2025 references. Save your own findings as templates too.
+- **23 built-in vulnerability templates** (XSS, SQLi, IDOR, SSRF, CSRF, XXE, file upload, clickjacking, weak TLS, ...) in **English and Bahasa Indonesia**, with CVSS 3.1 + 4.0 vectors, numbered recommendations and OWASP Top 10:2025 references. Save your own findings as templates too.
 - **Proof of concept that writes itself in order**: numbered steps (Enter adds the next step, Word-style renumbering), screenshots by paste/drag/browse, each screenshot placed under a chosen step and reorderable.
 - **Word export**
   - *Default layout*: cover page, optional executive summary with severity chart, optional scope & methodology, findings summary table, one section per finding.
